@@ -7,5 +7,6 @@ pub mod capabilities;
 pub mod gpu;
 pub mod power;
 pub mod profile;
+pub mod safety;
 pub mod thermal;
 pub mod units;
