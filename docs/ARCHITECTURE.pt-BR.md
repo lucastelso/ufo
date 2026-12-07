@@ -1,8 +1,10 @@
 # Arquitetura do ufo
 
+[English](ARCHITECTURE.md) | **Português (Brasil)**
+
 Decisões de arquitetura (ADRs), contrato D-Bus e modelo de ameaças. Os achados de hardware que
-motivam cada decisão estão em `HARDWARE_DISCOVERY.md`; a relação com o AWCC está em
-`AWCC_PARITY.md`.
+motivam cada decisão estão em `HARDWARE_DISCOVERY.pt-BR.md`; a relação com o AWCC está em
+`AWCC_PARITY.pt-BR.md`.
 
 ## 1. Visão geral
 

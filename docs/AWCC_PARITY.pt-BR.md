@@ -1,5 +1,7 @@
 # Paridade funcional com o AWCC 1.15.0
 
+[English](AWCC_PARITY.md) | **Português (Brasil)**
+
 Referência: [tr1xem/AWCC](https://github.com/tr1xem/AWCC), tag `v1.15.0` (commit `e2393eb`), a
 mesma versão instalada na máquina de desenvolvimento (`/usr/bin/awcc` + `awccd.service`).
 
@@ -59,7 +61,7 @@ do controle de versão.
 | Integração com gamemode | `awcc g` / `awcc b` no `gamemode.ini` | CLI | `ufoctl profile apply performance` / `balanced` sem senha (polkit `allow_active`) | 7, 8 |
 
 Observação sobre o boost: o AWCC rotula o valor como "%" (0–100), mas a ABI do kernel aceita
-0–255 bruto. O experimento E2 (`HARDWARE_DISCOVERY.md`) confirma como o EC interpreta valores
+0–255 bruto. O experimento E2 (`HARDWARE_DISCOVERY.pt-BR.md`) confirma como o EC interpreta valores
 acima de 100.
 
 ## 3. O que o ufo adiciona ao baseline
@@ -81,7 +83,7 @@ acima de 100.
 | Iluminação (RGB AW-ELC e backlight) | Decisão de 2026-12-06. O G15 5530 de teste não tem controlador RGB, e o KDE já controla o backlight via UPower. |
 | Varredura de modos no EC (`test-modes`) | Escreve códigos arbitrários no EC; o kernel já informa os perfis suportados. |
 | `database.json` e prefixos ACPI por modelo | Substituídos pela descoberta via drivers do kernel. |
-| `acpi_call` | Removido por design (ADR-001 em `ARCHITECTURE.md`). |
+| `acpi_call` | Removido por design (ADR-001 em `ARCHITECTURE.pt-BR.md`). |
 
 ## 5. Diferença de modelo de segurança
 
@@ -94,7 +96,7 @@ como root por qualquer processo do UID 1000. O ufo elimina essa classe de falha 
 - a autorização passa pelo polkit;
 - o daemon roda num sandbox systemd.
 
-Detalhes no modelo de ameaças, em `ARCHITECTURE.md`.
+Detalhes no modelo de ameaças, em `ARCHITECTURE.pt-BR.md`.
 
 ## 6. Nota sobre o clone local
 

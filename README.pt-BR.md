@@ -1,5 +1,7 @@
 # ufo
 
+[English](README.md) | **Português (Brasil)**
+
 Suíte em Rust para controle térmico, gerenciamento de ventoinhas, limitação de potência
 (CPU via Intel RAPL e GPU via NVIDIA NVML) e telemetria em séries temporais para notebooks
 Dell G-Series / Alienware no Linux.
@@ -37,6 +39,9 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
+
+A documentação é escrita em inglês, com uma versão em português (pt-BR) mantida ao lado de
+cada arquivo, com o sufixo `.pt-BR.md`.
 
 ## Licença
 

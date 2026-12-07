@@ -1,5 +1,7 @@
 # Descoberta de Hardware — Dell G15 5530
 
+[English](HARDWARE_DISCOVERY.md) | **Português (Brasil)**
+
 Inventário da máquina de desenvolvimento, base para a HAL (`ufo-hal`) e para as fixtures de
 teste que simulam o `sysfs`.
 
@@ -197,11 +199,11 @@ HAL procura a fonte do tipo `Mains` em vez de assumir o nome `AC`.
 
 Não há controlador RGB (nenhum dispositivo USB `187c:0550`/`0551`). O backlight é de cor
 única, em `/sys/class/leds/dell::kbd_backlight` (níveis 0–2), e o KDE já o controla via
-UPower. Iluminação fica fora do escopo do v1 (ver `AWCC_PARITY.md`).
+UPower. Iluminação fica fora do escopo do v1 (ver `AWCC_PARITY.pt-BR.md`).
 
 ### 11. Implicações para o design
 
-| Achado | Consequência (ver `ARCHITECTURE.md`) |
+| Achado | Consequência (ver `ARCHITECTURE.pt-BR.md`) |
 |---|---|
 | Índices voláteis de hwmon e de platform-profile | descoberta por `name` (ADR-002) |
 | Dois handlers de perfil + arquivo legado agregado | escrever só no handler `alienware-wmi` (ADR-001) |

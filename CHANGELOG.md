@@ -1,0 +1,30 @@
+# Changelog
+
+**English** | [Português (Brasil)](CHANGELOG.pt-BR.md)
+
+All notable changes to this project are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Cargo workspace with the `ufo-core`, `ufo-hal`, `ufo-telemetry`, `ufo-daemon` (`ufod`) and
+  `ufo-cli` (`ufoctl`) crates.
+- Pinned toolchain, workspace lints (no `unwrap`/`expect` outside tests) and CI running the
+  quality gate.
+- Phase 0 documentation: Dell G15 5530 hardware inventory and experiment protocol
+  (`docs/HARDWARE_DISCOVERY.md`), AWCC 1.15.0 parity (`docs/AWCC_PARITY.md`) and architecture
+  with ADRs, D-Bus contract and threat model (`docs/ARCHITECTURE.md`).
+- `ufo-core`: validated newtypes (`Watts`, `Celsius`, `Rpm`, `Percent`, `ClockMhz`,
+  `FanBoost`), CPU limits with the `PL2 ≥ PL1` invariant, effective limit across RAPL MSR and
+  MMIO, energy-based power with counter wraparound, kernel thermal profiles, GPU targets with
+  locked-clock fallback and profiles with a `Draft → Confirmed → BootValidated` lifecycle.
+- `ufo-core`: safety policy (`safety.toml`) with safe defaults, fail-closed validation and the
+  intersection of hardware, policy and firmware ceiling.
+- `ufo-core`: synchronous HAL ports and pure state machines for the thermal watchdog,
+  dead-man's-switch experiments, reconciliation with contention detection and boot restore.
+- Bilingual documentation: English by default, with a Portuguese (pt-BR) version alongside
+  each document.
