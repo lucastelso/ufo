@@ -67,6 +67,9 @@ All accepted on 2026-12-06.
   handler, located by `name`), hwmon, powercap, `intel_pstate` and NVML. Never write to the
   legacy `/sys/firmware/acpi/platform_profile` file, which replicates the write to every
   handler.
+- **Handler selection:** `alienware-wmi` when present; otherwise the only handler, if there is
+  exactly one; with several unknown handlers, profiles stay read-only instead of writing to an
+  arbitrary one. The legacy file is used only on kernels without the class.
 - **Consequences:** models without kernel support run read-only; features the kernel does not
   expose stay out until the driver evolves.
 
@@ -121,6 +124,8 @@ All accepted on 2026-12-06.
   - Out-of-range requests are rejected and the error reports the effective range (no silent
     clamping).
   - `EACCES`/`EPERM` on write become `LockedByFirmware`/`PermissionDenied`.
+  - Write order keeps `PL2 ≥ PL1` after each individual write: PL1 first, except when the new
+    PL1 is above the PL2 currently programmed, in which case PL2 goes first.
 - **Consequences:** lowering power always works while MMIO ≥ target. If an agent lowers MMIO,
   it shows up as an external ceiling, not as a ufo failure.
 

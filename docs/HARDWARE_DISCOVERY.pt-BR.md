@@ -214,6 +214,16 @@ UPower. Iluminação fica fora do escopo do v1 (ver `AWCC_PARITY.pt-BR.md`).
 | RPM acima de `fan_max` | % de ventoinha derivado e limitado a 100 |
 | Tecla G no teclado interno | filtro no kernel com `EVIOCSMASK` (ADR-013) |
 
+#### 11.1 Validação da HAL nesta máquina
+
+Em 2026-12-06 a descoberta do `ufo-hal` rodou somente leitura contra o `/sys` real
+(`cargo test -p ufo-hal -- --ignored --nocapture`). Ela encontrou todas as portas descritas
+acima, sem avisos: o handler `alienware-wmi` (6 perfis, atual `performance`), as ventoinhas do
+`alienware_wmi` (5016/5004 RPM, boost 100), a temperatura da CPU no `coretemp` "Package id 0"
+(57 °C), a temperatura da GPU pelo EC (43 °C), RAPL MSR 60/80 W e MMIO 116/116 W (efetivo
+60/80 W), `intel_pstate/no_turbo`, a fonte `Mains` (AC) e a dGPU (`active`). Ler `energy_uj`
+sem root retornou `PermissionDenied`, como esperado.
+
 ---
 
 ## Parte B — Fase 0b: experimentos com escrita
