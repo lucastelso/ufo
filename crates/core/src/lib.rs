@@ -3,4 +3,5 @@
 //! This crate performs no I/O.
 #![forbid(unsafe_code)]
 
+pub mod power;
 pub mod units;
