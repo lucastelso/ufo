@@ -5,7 +5,7 @@
 Este projeto é uma suíte moderna, segura e de baixo overhead em **Rust** para controle térmico, gerenciamento de ventoinhas, limitação ativa de potência (CPU e GPU) e telemetria em séries temporais para notebooks Dell G-Series / Alienware no Linux.
 
 ### Motivação e Referência Funcional
-- **Baseline de referência:** [tr1xem/AWCC](https://github.com/tr1xem/AWCC), especificamente a versão **`1.15.0-Stable`** atualmente em uso na máquina de desenvolvimento.
+- **Baseline de referência:** [tr1xem/AWCC](https://github.com/tr1xem/AWCC), especificamente a versão **`1.15.0-Stable`** atualmente em uso na máquina de desenvolvimento, mas que não está mai disponível nos releases. Fiz o git clone do código atual, que está em `/AWCC`
 - **Objetivo:** Superar o baseline unificando em uma arquitetura limpa e segura:
   1. Controle de perfis térmicos e ventoinhas expostos pelo kernel Linux (`alienware-wmi`, `platform_profile`, `dell-smm-hwmon`, etc.).
   2. Controle ativo de potência em **Watts** para **CPU (Intel RAPL)** e **GPU (NVIDIA NVML)**, com foco em reduzir temperaturas sob carga, diminuir desgaste térmico e prolongar a vida útil do hardware.
@@ -126,6 +126,12 @@ Estas armadilhas devem ser tratadas desde o design inicial — não como correç
 - Toda implementação de `sysfs` no `hal` deve aceitar um `sysfs_root: PathBuf` injetável.
 - Os testes unitários e de integração devem montar árvores `sysfs` simuladas com `tempfile`, espelhando a estrutura real do Dell G15 5530 coletada na Fase 0.
 - Cobertura obrigatória de testes para: invariantes de segurança (`Watts`, `PL2 >= PL1`), disparo e recuperação do watchdog térmico, rollback do modo experimento e cálculos de rollup/retenção do SQLite.
+
+### Documentação
+- Toda documentação do projeto (`README`, `CHANGELOG`, `docs/` e demais arquivos Markdown destinados a usuários e contribuidores) é escrita em **inglês por padrão**, com uma **versão em português (pt-BR)** mantida em paralelo.
+- **Convenção de arquivos:** a versão em inglês usa o nome canônico (`README.md`, `docs/ARCHITECTURE.md`); a versão em português fica ao lado, com o sufixo `.pt-BR.md` (`README.pt-BR.md`, `docs/ARCHITECTURE.pt-BR.md`).
+- As duas versões têm o mesmo conteúdo, são atualizadas no mesmo commit e trazem no topo um link para a outra língua.
+- **Fora do escopo desta regra:** este `CLAUDE.md`, mantido apenas em português, e a documentação dentro do código (comentários e doc comments do Rust), mantida apenas em inglês.
 
 ### Git e Releases
 - **Branching:** `main` sempre verde e estável; desenvolver em branches semânticas por fase/feature (`feat/hal-rapl`, `feat/daemon-dbus`, `fix/nvml-fallback`, `chore/rpm-packaging`).

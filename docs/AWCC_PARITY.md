@@ -1,104 +1,105 @@
-# Paridade funcional com o AWCC 1.15.0
+# Functional parity with AWCC 1.15.0
 
-Referência: [tr1xem/AWCC](https://github.com/tr1xem/AWCC), tag `v1.15.0` (commit `e2393eb`), a
-mesma versão instalada na máquina de desenvolvimento (`/usr/bin/awcc` + `awccd.service`).
+**English** | [Português (Brasil)](AWCC_PARITY.pt-BR.md)
 
-**Clean-room:** este documento registra apenas fatos (interfaces, códigos e comportamentos
-observáveis). Nenhum código do AWCC é copiado ou adaptado. O clone local fica em `AWCC/`, fora
-do controle de versão.
+Reference: [tr1xem/AWCC](https://github.com/tr1xem/AWCC), tag `v1.15.0` (commit `e2393eb`),
+the same version installed on the development machine (`/usr/bin/awcc` + `awccd.service`).
 
-## 1. Como o AWCC 1.15.0 funciona
+**Clean-room:** this document records only facts (interfaces, codes and observable behavior).
+No AWCC code is copied or adapted. The local clone lives in `AWCC/`, outside version control.
 
-- **Identificação do modelo:** lê `/sys/class/dmi/id/product_name` e procura a entrada em
-  `/etc/awcc/database.json`, que traz três bitmaps (`featureSet`, `thermalModes` e
-  `lightingModes`). Entrada do G15 5530: `featureSet=1111111`, `thermalModes=11001111`,
+## 1. How AWCC 1.15.0 works
+
+- **Model identification:** reads `/sys/class/dmi/id/product_name` and looks the entry up in
+  `/etc/awcc/database.json`, which holds three bitmaps (`featureSet`, `thermalModes` and
+  `lightingModes`). G15 5530 entry: `featureSet=1111111`, `thermalModes=11001111`,
   `lightingModes=111111`.
-- **Controle térmico:** sempre pelo método ACPI `\_SB.<prefixo>.WMAX` via o módulo
-  `acpi_call`. O prefixo é `AMWW` em Intel, `AMW3` em AMD e `AMW1` em alguns modelos. A chamada
-  vira a string de shell `pkexec sh -c 'echo "…" > /proc/acpi/call && cat /proc/acpi/call'`.
-- **Operações WMAX usadas:**
-  - `0x14` (Thermal_Information): `0x0B` lê o modo atual; `0x0C` lê o boost da ventoinha
+- **Thermal control:** always through the ACPI method `\_SB.<prefix>.WMAX` via the `acpi_call`
+  module. The prefix is `AMWW` on Intel, `AMW3` on AMD and `AMW1` on some models. The call
+  becomes the shell string `pkexec sh -c 'echo "…" > /proc/acpi/call && cat /proc/acpi/call'`.
+- **WMAX operations used:**
+  - `0x14` (Thermal_Information): `0x0B` reads the current mode; `0x0C` reads a fan's boost
     (`0x32` = CPU, `0x33` = GPU).
-  - `0x15` (Thermal_Control): `0x01` define o código do modo; `0x02` define o boost.
-  - `0x25` (Game_Shift_Status): flag enviada antes de entrar ou sair do G-Mode.
-- **Turbo Boost:** `echo [01] | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo` (ou
-  `cpufreq/boost` em AMD), encaminhado ao daemon.
-- **Daemon `awccd`:** roda como root e escuta um socket Unix com dono UID 1000 (fixo no código).
-  Executa via `popen` as strings recebidas que passam numa allowlist de regex. Também lê o
-  teclado interno por evdev: `MSC_SCAN` 104 alterna o G-Mode e 105 cicla o brilho RGB.
-- **Iluminação:** transferências de controle libusb (relatórios de 33 bytes) para os
-  dispositivos USB `187c:0550`/`0551` (protocolo AW-ELC).
-- **`test-modes`:** grava no EC cada código de 0xA0 a 0xAB para descobrir os modos suportados.
+  - `0x15` (Thermal_Control): `0x01` sets the mode code; `0x02` sets the boost.
+  - `0x25` (Game_Shift_Status): flag sent before entering or leaving G-Mode.
+- **Turbo Boost:** `echo [01] | sudo tee /sys/devices/system/cpu/intel_pstate/no_turbo` (or
+  `cpufreq/boost` on AMD), forwarded to the daemon.
+- **`awccd` daemon:** runs as root and listens on a Unix socket owned by UID 1000 (hard-coded).
+  It runs through `popen` the received strings that pass a regex allowlist. It also reads the
+  internal keyboard through evdev: `MSC_SCAN` 104 toggles G-Mode and 105 cycles the RGB
+  brightness.
+- **Lighting:** libusb control transfers (33-byte reports) to the USB devices `187c:0550`/`0551`
+  (AW-ELC protocol).
+- **`test-modes`:** writes every code from 0xA0 to 0xAB to the EC to discover supported modes.
 - **GUI:** Dear ImGui (GLFW/OpenGL).
 
-## 2. Mapeamento recurso a recurso
+## 2. Feature-by-feature mapping
 
-| Recurso AWCC | Comando | Mecanismo no AWCC | Equivalente no ufo | Fase |
+| AWCC feature | Command | AWCC mechanism | ufo equivalent | Phase |
 |---|---|---|---|---|
-| Consultar modo | `qm` | WMAX 0x14/0x0B | leitura do perfil `alienware-wmi`; `ufoctl status` / `GetState` | 3, 6, 7 |
-| Quiet | `q` | 0x15/0x01, 0xA3 | perfil `quiet` | 3, 6, 7 |
-| Balanced | `b` | 0xA0 | perfil `balanced` | 3, 6, 7 |
-| Performance | `p` | 0xA1 | perfil `balanced-performance` | 3, 6, 7 |
-| Battery Saver | `bs` | 0xA5 | perfil `low-power` | 3, 6, 7 |
-| Cool | `c` | 0xA2 | perfil `cool` (não existe no G15 5530) | 3, 6, 7 |
-| Full Speed | `fs` | 0xA4 | perfil `performance` em modelos sem G-Mode | 3, 6, 7 |
-| Manual | `m` | 0x00 | perfil `custom` | 3, 6, 7 |
-| G-Mode | `g` | 0x25 + 0x15/0x01, 0xAB | perfil `performance` (o driver liga o G-Mode) | 3, 6, 7 |
-| Alternar G-Mode | `gt` | consulta + definição | `ToggleGMode`: alterna entre `performance` e o perfil anterior; `ufoctl gmode toggle` | 6, 7 |
-| Ler boost | `cb`, `gb` | 0x14/0x0C | leitura de `fanN_boost` no hwmon `alienware_wmi` | 3, 7 |
-| Definir boost | `scb N`, `sgb N` | 0x15/0x02 | escrita de `fanN_boost` (valor bruto 0–255) dentro de perfil ou experimento | 3, 6, 7 |
-| Turbo Boost | `st`, `getturbo` | `sudo tee no_turbo` | escrita direta pelo daemon, como knob do perfil (`--turbo`) | 2, 3, 6, 7 |
-| Tecla G | (daemon) | evdev, `MSC_SCAN` 104 | evdev filtrado no kernel (hwdb + `EVIOCSMASK`) | 11a |
-| Tecla de luz / brilho | (daemon) | evdev 105 + libusb | **fora do escopo** | — |
-| Efeitos RGB (`static`, `breathe`, `wave`, `bkf`, `spectrum`, `rainbow`, `defaultblue`, `lb*`) | vários | libusb AW-ELC | **fora do escopo** | — |
-| Informações do dispositivo | `device-info` | `database.json` | capabilities descobertas dinamicamente; `ufoctl caps` | 7 |
-| Teste de modos | `test-modes` | varre códigos no EC | substituído pela leitura de `choices` do kernel, sem escrita | 3 |
-| Teste de zonas | `test-zones` | libusb | **fora do escopo** | — |
-| Daemon sem sudo | `-d` | socket + `popen` | `ufod`: API D-Bus tipada + polkit + systemd endurecido | 6, 8 |
+| Query mode | `qm` | WMAX 0x14/0x0B | read the `alienware-wmi` profile; `ufoctl status` / `GetState` | 3, 6, 7 |
+| Quiet | `q` | 0x15/0x01, 0xA3 | `quiet` profile | 3, 6, 7 |
+| Balanced | `b` | 0xA0 | `balanced` profile | 3, 6, 7 |
+| Performance | `p` | 0xA1 | `balanced-performance` profile | 3, 6, 7 |
+| Battery Saver | `bs` | 0xA5 | `low-power` profile | 3, 6, 7 |
+| Cool | `c` | 0xA2 | `cool` profile (not on the G15 5530) | 3, 6, 7 |
+| Full Speed | `fs` | 0xA4 | `performance` profile on models without G-Mode | 3, 6, 7 |
+| Manual | `m` | 0x00 | `custom` profile | 3, 6, 7 |
+| G-Mode | `g` | 0x25 + 0x15/0x01, 0xAB | `performance` profile (the driver enables G-Mode) | 3, 6, 7 |
+| Toggle G-Mode | `gt` | query + set | `ToggleGMode`: switches between `performance` and the previous profile; `ufoctl gmode toggle` | 6, 7 |
+| Read boost | `cb`, `gb` | 0x14/0x0C | read `fanN_boost` on the `alienware_wmi` hwmon | 3, 7 |
+| Set boost | `scb N`, `sgb N` | 0x15/0x02 | write `fanN_boost` (raw 0–255) inside a profile or experiment | 3, 6, 7 |
+| Turbo Boost | `st`, `getturbo` | `sudo tee no_turbo` | direct write by the daemon, as a profile knob (`--turbo`) | 2, 3, 6, 7 |
+| G key | (daemon) | evdev, `MSC_SCAN` 104 | evdev filtered in the kernel (hwdb + `EVIOCSMASK`) | 11a |
+| Light key / brightness | (daemon) | evdev 105 + libusb | **out of scope** | — |
+| RGB effects (`static`, `breathe`, `wave`, `bkf`, `spectrum`, `rainbow`, `defaultblue`, `lb*`) | several | libusb AW-ELC | **out of scope** | — |
+| Device information | `device-info` | `database.json` | capabilities discovered at runtime; `ufoctl caps` | 7 |
+| Mode test | `test-modes` | sweeps codes on the EC | replaced by reading the kernel `choices`, without writes | 3 |
+| Zone test | `test-zones` | libusb | **out of scope** | — |
+| Daemon without sudo | `-d` | socket + `popen` | `ufod`: typed D-Bus API + polkit + hardened systemd | 6, 8 |
 | GUI | `-g` | ImGui | Tauri v2 + React/TS + uPlot | 9 |
-| Integração com gamemode | `awcc g` / `awcc b` no `gamemode.ini` | CLI | `ufoctl profile apply performance` / `balanced` sem senha (polkit `allow_active`) | 7, 8 |
+| gamemode integration | `awcc g` / `awcc b` in `gamemode.ini` | CLI | `ufoctl profile apply performance` / `balanced` without a password (polkit `allow_active`) | 7, 8 |
 
-Observação sobre o boost: o AWCC rotula o valor como "%" (0–100), mas a ABI do kernel aceita
-0–255 bruto. O experimento E2 (`HARDWARE_DISCOVERY.md`) confirma como o EC interpreta valores
-acima de 100.
+Note on boost: AWCC labels the value as "%" (0–100), but the kernel ABI takes raw 0–255. The E2
+experiment (`HARDWARE_DISCOVERY.md`) confirms how the EC interprets values above 100.
 
-## 3. O que o ufo adiciona ao baseline
+## 3. What ufo adds to the baseline
 
-- Limites de potência da CPU (Intel RAPL PL1/PL2), com read-after-write, reconciliação e
-  detecção de interfaces travadas pelo firmware.
-- Power limit da GPU via NVML, com fallback para locked clocks.
-- `safety.toml`: a faixa permitida é a interseção dos limites do hardware com os da política.
-- Modo experimento com dead-man's switch (rollback automático em 30 s).
-- Watchdog térmico, boot seguro (só perfis validados para boot) e sentinela de boot.
-- Telemetria em séries temporais (1 Hz, rollups por minuto e por hora, retenção).
-- Detecção de agentes concorrentes (`thermald`, `tuned-ppd`, `nvidia-powerd`, `awccd`).
-- Curva de ventoinha em software (Fase 11b, condicionada ao experimento E2).
+- CPU power limits (Intel RAPL PL1/PL2), with read-after-write, reconciliation and detection of
+  interfaces locked by the firmware.
+- GPU power limit through NVML, with a locked-clock fallback.
+- `safety.toml`: the allowed range is the intersection of hardware and policy limits.
+- Experiment mode with a dead-man's switch (automatic rollback after 30 s).
+- Thermal watchdog, safe boot (only boot-validated profiles) and a boot sentinel.
+- Time-series telemetry (1 Hz, per-minute and per-hour rollups, retention).
+- Detection of competing agents (`thermald`, `tuned-ppd`, `nvidia-powerd`, `awccd`).
+- Software fan curve (Phase 11b, subject to the E2 experiment).
 
-## 4. Fora do escopo do v1
+## 4. Out of scope for v1
 
-| Item | Motivo |
+| Item | Reason |
 |---|---|
-| Iluminação (RGB AW-ELC e backlight) | Decisão de 2026-12-06. O G15 5530 de teste não tem controlador RGB, e o KDE já controla o backlight via UPower. |
-| Varredura de modos no EC (`test-modes`) | Escreve códigos arbitrários no EC; o kernel já informa os perfis suportados. |
-| `database.json` e prefixos ACPI por modelo | Substituídos pela descoberta via drivers do kernel. |
-| `acpi_call` | Removido por design (ADR-001 em `ARCHITECTURE.md`). |
+| Lighting (RGB AW-ELC and backlight) | Decision of 2026-12-06. The test G15 5530 has no RGB controller, and KDE already controls the backlight through UPower. |
+| Sweeping modes on the EC (`test-modes`) | Writes arbitrary codes to the EC; the kernel already reports the supported profiles. |
+| Per-model `database.json` and ACPI prefixes | Replaced by discovery through the kernel drivers. |
+| `acpi_call` | Removed by design (ADR-001 in `ARCHITECTURE.md`). |
 
-## 5. Diferença de modelo de segurança
+## 5. Security model difference
 
-No AWCC 1.15.0 o daemon root executa strings de shell recebidas pelo socket. A allowlist usa
-regex com `.*` no trecho do prefixo ACPI, e isso permite injetar comandos arbitrários executados
-como root por qualquer processo do UID 1000. O ufo elimina essa classe de falha por construção:
+In AWCC 1.15.0 the root daemon runs shell strings received over the socket. The allowlist uses
+a regex with `.*` in the ACPI prefix part, which lets any UID 1000 process inject arbitrary
+commands executed as root. ufo removes this class of flaw by construction:
 
-- nenhuma string vira comando;
-- a API D-Bus é tipada e toda entrada é validada por newtypes no `ufo-core`;
-- a autorização passa pelo polkit;
-- o daemon roda num sandbox systemd.
+- no string ever becomes a command;
+- the D-Bus API is typed and every input is validated by newtypes in `ufo-core`;
+- authorization goes through polkit;
+- the daemon runs in a systemd sandbox.
 
-Detalhes no modelo de ameaças, em `ARCHITECTURE.md`.
+Details in the threat model, in `ARCHITECTURE.md`.
 
-## 6. Nota sobre o clone local
+## 6. Note on the local clone
 
-O clone em `AWCC/` está no HEAD (`v1.19.0`+17). Entre `v1.15.0` e o HEAD, o histórico traz
-principalmente novos modelos em `database.json`, correções de prefixo ACPI e correções no daemon
-(permissões, double free, limpeza do socket), sem recursos térmicos novos. A referência de
-paridade continua sendo `v1.15.0`.
+The clone in `AWCC/` is at HEAD (`v1.19.0`+17). Between `v1.15.0` and HEAD the history mostly
+adds new models to `database.json`, fixes ACPI prefixes and fixes the daemon (permissions,
+double free, socket cleanup), with no new thermal features. The parity reference remains
+`v1.15.0`.

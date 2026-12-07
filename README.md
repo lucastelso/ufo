@@ -1,36 +1,38 @@
 # ufo
 
-Suíte em Rust para controle térmico, gerenciamento de ventoinhas, limitação de potência
-(CPU via Intel RAPL e GPU via NVIDIA NVML) e telemetria em séries temporais para notebooks
-Dell G-Series / Alienware no Linux.
+**English** | [Português (Brasil)](README.pt-BR.md)
 
-> **Status:** pré-alfa, em desenvolvimento. Ainda não há nada pronto para uso.
+A Rust suite for thermal control, fan management, power limiting (CPU through Intel RAPL and
+GPU through NVIDIA NVML) and time-series telemetry for Dell G-Series / Alienware laptops on
+Linux.
 
-## Princípios
+> **Status:** pre-alpha, under development. Nothing is ready for use yet.
 
-- **Separação de privilégios:** só o daemon `ufod` (systemd) escreve no hardware. A CLI
-  (`ufoctl`) e a GUI rodam como usuário comum e falam com o daemon por D-Bus de sistema,
-  com autorização via polkit.
-- **Sem shell nem subprocessos de controle:** leitura e escrita diretas em `sysfs` e FFI da
-  NVML. Nada de `acpi_call`, `nvidia-smi` ou `sh -c`.
-- **Guardrails:** limites validados (`safety.toml` ∩ limites do hardware), experimentos com
-  rollback automático, watchdog térmico e boot seguro (só perfis validados são restaurados).
-- **Baixo overhead:** coleta a 1 Hz, SQLite em modo WAL com rollups e retenção automáticos.
+## Principles
 
-## Estrutura
+- **Privilege separation:** only the `ufod` daemon (systemd) writes to the hardware. The CLI
+  (`ufoctl`) and the GUI run as a regular user and talk to the daemon over the system D-Bus,
+  with authorization through polkit.
+- **No shell and no control subprocesses:** direct reads and writes to `sysfs` and NVML FFI.
+  No `acpi_call`, `nvidia-smi` or `sh -c`.
+- **Guardrails:** validated limits (`safety.toml` ∩ hardware limits), experiments with
+  automatic rollback, a thermal watchdog and safe boot (only validated profiles are restored).
+- **Low overhead:** 1 Hz sampling, SQLite in WAL mode with automatic rollups and retention.
 
-| Caminho | Conteúdo |
+## Layout
+
+| Path | Contents |
 |---|---|
-| `crates/core` | Domínio puro: newtypes validados, política de segurança, portas da HAL, máquinas de estado |
-| `crates/hal` | Adaptadores de hardware: sysfs, NVML e HAL simulada para testes |
-| `crates/telemetry` | Ring buffer, armazenamento SQLite, rollups e retenção |
-| `crates/daemon` | `ufod`: serviço privilegiado (D-Bus, watchdog, reconciliação) |
-| `crates/cli` | `ufoctl`: cliente de linha de comando |
-| `docs/` | Descoberta de hardware, paridade com o AWCC e arquitetura |
+| `crates/core` | Pure domain: validated newtypes, safety policy, HAL ports, state machines |
+| `crates/hal` | Hardware adapters: sysfs, NVML and a simulated HAL for tests |
+| `crates/telemetry` | Ring buffer, SQLite storage, rollups and retention |
+| `crates/daemon` | `ufod`: privileged service (D-Bus, watchdog, reconciliation) |
+| `crates/cli` | `ufoctl`: command-line client |
+| `docs/` | Hardware discovery, AWCC parity and architecture |
 
-## Desenvolvimento
+## Development
 
-Portão de qualidade obrigatório antes de cada commit:
+Mandatory quality gate before every commit:
 
 ```sh
 cargo fmt --all -- --check
@@ -38,10 +40,13 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-## Licença
+Documentation is written in English, with a Portuguese (pt-BR) version kept alongside each
+file under the `.pt-BR.md` suffix.
 
-GPL-3.0-or-later. Consulte [LICENSE](LICENSE).
+## License
 
-Este projeto não é afiliado, endossado nem patrocinado pela Dell. O
-[tr1xem/AWCC](https://github.com/tr1xem/AWCC) serve apenas como referência de paridade
-funcional; todo o código aqui é original.
+GPL-3.0-or-later. See [LICENSE](LICENSE).
+
+This project is not affiliated with, endorsed or sponsored by Dell.
+[tr1xem/AWCC](https://github.com/tr1xem/AWCC) is used only as a functional parity
+reference; all code here is original.

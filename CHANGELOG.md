@@ -1,26 +1,30 @@
 # Changelog
 
-Todas as mudanças relevantes deste projeto são documentadas neste arquivo.
+**English** | [Português (Brasil)](CHANGELOG.pt-BR.md)
 
-O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o projeto
-adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
+All notable changes to this project are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Adicionado
+### Added
 
-- Cargo workspace com as crates `ufo-core`, `ufo-hal`, `ufo-telemetry`, `ufo-daemon` (`ufod`)
-  e `ufo-cli` (`ufoctl`).
-- Toolchain fixada, lints do workspace (proibição de `unwrap`/`expect` fora de testes) e CI
-  com o portão de qualidade.
-- Documentação da Fase 0: inventário de hardware do Dell G15 5530 e roteiro de experimentos
-  (`docs/HARDWARE_DISCOVERY.md`), paridade com o AWCC 1.15.0 (`docs/AWCC_PARITY.md`) e
-  arquitetura com ADRs, contrato D-Bus e modelo de ameaças (`docs/ARCHITECTURE.md`).
-- `ufo-core`: newtypes validados (`Watts`, `Celsius`, `Rpm`, `Percent`, `ClockMhz`,
-  `FanBoost`), limites de CPU com a invariante `PL2 ≥ PL1`, limite efetivo entre RAPL MSR e
-  MMIO, cálculo de potência por energia com wraparound, perfis térmicos do kernel, alvos de GPU
-  com fallback para locked clocks e perfis com ciclo `Draft → Confirmed → BootValidated`.
-- `ufo-core`: política de segurança (`safety.toml`) com padrões seguros, falha fechada e
-  interseção entre hardware, política e teto do firmware.
-- `ufo-core`: portas síncronas da HAL e máquinas de estado puras para watchdog térmico,
-  experimentos com dead-man's switch, reconciliação com contenção e restauração no boot.
+- Cargo workspace with the `ufo-core`, `ufo-hal`, `ufo-telemetry`, `ufo-daemon` (`ufod`) and
+  `ufo-cli` (`ufoctl`) crates.
+- Pinned toolchain, workspace lints (no `unwrap`/`expect` outside tests) and CI running the
+  quality gate.
+- Phase 0 documentation: Dell G15 5530 hardware inventory and experiment protocol
+  (`docs/HARDWARE_DISCOVERY.md`), AWCC 1.15.0 parity (`docs/AWCC_PARITY.md`) and architecture
+  with ADRs, D-Bus contract and threat model (`docs/ARCHITECTURE.md`).
+- `ufo-core`: validated newtypes (`Watts`, `Celsius`, `Rpm`, `Percent`, `ClockMhz`,
+  `FanBoost`), CPU limits with the `PL2 ≥ PL1` invariant, effective limit across RAPL MSR and
+  MMIO, energy-based power with counter wraparound, kernel thermal profiles, GPU targets with
+  locked-clock fallback and profiles with a `Draft → Confirmed → BootValidated` lifecycle.
+- `ufo-core`: safety policy (`safety.toml`) with safe defaults, fail-closed validation and the
+  intersection of hardware, policy and firmware ceiling.
+- `ufo-core`: synchronous HAL ports and pure state machines for the thermal watchdog,
+  dead-man's-switch experiments, reconciliation with contention detection and boot restore.
+- Bilingual documentation: English by default, with a Portuguese (pt-BR) version alongside
+  each document.

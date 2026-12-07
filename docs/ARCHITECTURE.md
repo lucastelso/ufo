@@ -1,315 +1,321 @@
-# Arquitetura do ufo
+# ufo architecture
 
-Decisões de arquitetura (ADRs), contrato D-Bus e modelo de ameaças. Os achados de hardware que
-motivam cada decisão estão em `HARDWARE_DISCOVERY.md`; a relação com o AWCC está em
+**English** | [Português (Brasil)](ARCHITECTURE.pt-BR.md)
+
+Architecture decision records (ADRs), D-Bus contract and threat model. The hardware findings
+behind each decision are in `HARDWARE_DISCOVERY.md`; the relationship with AWCC is in
 `AWCC_PARITY.md`.
 
-## 1. Visão geral
+## 1. Overview
 
 ```text
- Sessão do usuário (sem privilégios)               root — ufod.service (systemd, sandbox)
+ User session (unprivileged)                       root — ufod.service (systemd, sandbox)
  ┌──────────────┐  ┌──────────────┐               ┌─────────────────────────────────────────────┐
- │ ufoctl (CLI) │  │ ufo-gui      │  D-Bus de     │ ufod                                        │
- │              │  │ (Tauri v2)   │──sistema─────▶│  zbus ─▶ polkit ─▶ validação (ufo-core)     │
+ │ ufoctl (CLI) │  │ ufo-gui      │  system       │ ufod                                        │
+ │              │  │ (Tauri v2)   │──D-Bus───────▶│  zbus ─▶ polkit ─▶ validation (ufo-core)    │
  └──────────────┘  └──────────────┘  io.github.   │              │                              │
                                      lucastelso.  │              ▼                              │
-                                     Ufo1         │  ator de hardware (serializa todo o I/O)    │
+                                     Ufo1         │  hardware actor (serializes all I/O)        │
                                                   │   ├─ ufo-hal/sysfs: hwmon, powercap,        │
                                                   │   │   platform-profile, intel_pstate        │
                                                   │   └─ ufo-hal/nvml: libnvidia-ml.so.1        │
-                                                  │  sampler 1 Hz ─▶ ring buffer ─▶ sinal Sample│
+                                                  │  1 Hz sampler ─▶ ring buffer ─▶ Sample sig. │
                                                   │              └─▶ ufo-telemetry (SQLite WAL) │
-                                                  │  watchdog · experimentos · reconciliador    │
+                                                  │  watchdog · experiments · reconciler        │
                                                   └─────────────────────────────────────────────┘
 ```
 
-### 1.1 Crates e dependências
+### 1.1 Crates and dependencies
 
-| Crate | Depende de | Regras |
+| Crate | Depends on | Rules |
 |---|---|---|
-| `ufo-core` | — | domínio puro, sem I/O; newtypes, política de segurança, portas da HAL (traits), máquinas de estado, DTOs D-Bus (feature `dbus`) |
-| `ufo-hal` | `ufo-core` | adaptadores sysfs/NVML; `sysfs_root` injetável; `MockHal` e fixtures atrás da feature `test-support` |
-| `ufo-telemetry` | `ufo-core` | ring buffer, SQLite, rollups e retenção; o tempo chega por parâmetro |
-| `ufo-daemon` (`ufod`) | core, hal, telemetry | orquestra: D-Bus, polkit, ator de hardware, tarefas periódicas |
-| `ufo-cli` (`ufoctl`) | `ufo-core` | cliente D-Bus; recusa rodar como root |
-| `ufo-gui` (Tauri) | `ufo-core` | cliente D-Bus; recusa rodar como root |
+| `ufo-core` | — | pure domain, no I/O; newtypes, safety policy, HAL ports (traits), state machines, D-Bus DTOs (`dbus` feature) |
+| `ufo-hal` | `ufo-core` | sysfs/NVML adapters; injectable `sysfs_root`; `MockHal` and fixtures behind the `test-support` feature |
+| `ufo-telemetry` | `ufo-core` | ring buffer, SQLite, rollups and retention; time comes in as a parameter |
+| `ufo-daemon` (`ufod`) | core, hal, telemetry | orchestration: D-Bus, polkit, hardware actor, periodic tasks |
+| `ufo-cli` (`ufoctl`) | `ufo-core` | D-Bus client; refuses to run as root |
+| `ufo-gui` (Tauri) | `ufo-core` | D-Bus client; refuses to run as root |
 
-As bibliotecas usam `thiserror` e os binários usam `anyhow`. `unwrap`/`expect` são proibidos fora
-de testes (lint do workspace).
+Libraries use `thiserror` and binaries use `anyhow`. `unwrap`/`expect` are forbidden outside
+tests (workspace lint).
 
-### 1.2 Caminhos em runtime
+### 1.2 Runtime paths
 
-| Caminho | Dono / modo | Conteúdo |
+| Path | Owner / mode | Contents |
 |---|---|---|
-| `/etc/ufo/safety.toml` | root, 0644 | limites duros; editável só como root, nunca via D-Bus |
-| `/var/lib/ufo/telemetry.db` | root, 0600 | séries temporais (SQLite WAL) |
-| `/var/lib/ufo/profiles/*.toml` | root, 0600 | perfis do usuário e seus estados |
-| `/var/lib/ufo/firmware-ceiling.toml` | root, 0600 | teto de potência aprendido do firmware, por versão de BIOS |
-| `/var/lib/ufo/experiment.json` | root, 0600 | snapshot do experimento em andamento + `boot_id` |
-| `/var/lib/ufo/boot-sentinel.json` | root, 0600 | sentinela da restauração no boot |
-| `/usr/lib/systemd/system/ufod.service` | — | unit endurecida |
-| `/usr/share/dbus-1/system.d/io.github.lucastelso.Ufo1.conf` | — | política do barramento |
-| `/usr/share/dbus-1/system-services/io.github.lucastelso.Ufo1.service` | — | ativação via systemd |
-| `/usr/share/polkit-1/actions/io.github.lucastelso.ufo.policy` | — | ações polkit |
+| `/etc/ufo/safety.toml` | root, 0644 | hard limits; editable only as root, never over D-Bus |
+| `/var/lib/ufo/telemetry.db` | root, 0600 | time series (SQLite WAL) |
+| `/var/lib/ufo/profiles/*.toml` | root, 0600 | user profiles and their status |
+| `/var/lib/ufo/firmware-ceiling.toml` | root, 0600 | power ceiling learned from the firmware, per BIOS version |
+| `/var/lib/ufo/experiment.json` | root, 0600 | snapshot of the running experiment + `boot_id` |
+| `/var/lib/ufo/boot-sentinel.json` | root, 0600 | boot restore sentinel |
+| `/usr/lib/systemd/system/ufod.service` | — | hardened unit |
+| `/usr/share/dbus-1/system.d/io.github.lucastelso.Ufo1.conf` | — | bus policy |
+| `/usr/share/dbus-1/system-services/io.github.lucastelso.Ufo1.service` | — | activation through systemd |
+| `/usr/share/polkit-1/actions/io.github.lucastelso.ufo.policy` | — | polkit actions |
 
 ## 2. ADRs
 
-Todas aceitas em 2026-12-06.
+All accepted on 2026-12-06.
 
-### ADR-001 — Apenas interfaces do kernel; sem `acpi_call`
+### ADR-001 — Kernel interfaces only; no `acpi_call`
 
-- **Contexto:** o AWCC 1.15.0 chama métodos ACPI arbitrários via `acpi_call` usando strings de
-  shell. O driver `alienware-wmi` do kernel já expõe perfis (inclusive G-Mode e `custom`), fan
-  boost e sensores.
-- **Decisão:** usar só interfaces do kernel: classe `platform-profile` (handler `alienware-wmi`,
-  localizado por `name`), hwmon, powercap, `intel_pstate` e NVML. Nunca escrever no arquivo
-  legado `/sys/firmware/acpi/platform_profile`, que replica a escrita em todos os handlers.
-- **Consequências:** modelos sem suporte do kernel ficam em modo somente leitura; recursos não
-  expostos pelo kernel ficam fora até o driver evoluir.
+- **Context:** AWCC 1.15.0 calls arbitrary ACPI methods through `acpi_call` using shell
+  strings. The kernel `alienware-wmi` driver already exposes profiles (including G-Mode and
+  `custom`), fan boost and sensors.
+- **Decision:** use only kernel interfaces: the `platform-profile` class (the `alienware-wmi`
+  handler, located by `name`), hwmon, powercap, `intel_pstate` and NVML. Never write to the
+  legacy `/sys/firmware/acpi/platform_profile` file, which replicates the write to every
+  handler.
+- **Consequences:** models without kernel support run read-only; features the kernel does not
+  expose stay out until the driver evolves.
 
-### ADR-002 — Hexagonal, com um ator de hardware
+### ADR-002 — Hexagonal, with a hardware actor
 
-- **Contexto:** várias fontes disputam o hardware: requisições D-Bus, sampler, watchdog,
-  reconciliador e eventos de energia.
-- **Decisão:** as portas são traits síncronas em `ufo-core` e os adaptadores ficam em `ufo-hal`.
-  No daemon, uma thread dedicada (o ator de hardware) é dona da HAL e processa comandos em
-  sequência, recebidos por canal. Toda descoberta parte de nomes (`name` em hwmon e
-  platform-profile, tipo `Mains` em `power_supply`, vendor PCI), nunca de índices.
-- **Consequências:** sem escritas concorrentes, ordem determinística, transações simples. O I/O
-  bloqueante (sysfs, FFI NVML) não trava o runtime async.
+- **Context:** several sources compete for the hardware: D-Bus requests, the sampler, the
+  watchdog, the reconciler and power events.
+- **Decision:** ports are synchronous traits in `ufo-core` and adapters live in `ufo-hal`. In
+  the daemon, one dedicated thread (the hardware actor) owns the HAL and processes commands in
+  sequence, received over a channel. All discovery starts from names (`name` in hwmon and
+  platform-profile, the `Mains` type in `power_supply`, the PCI vendor), never from indices.
+- **Consequences:** no concurrent writes, deterministic ordering, simple transactions. Blocking
+  I/O (sysfs, NVML FFI) does not stall the async runtime.
 
-### ADR-003 — Máquinas de estado puras com tempo injetado
+### ADR-003 — Pure state machines with injected time
 
-- **Decisão:** Watchdog, Experimento, Reconciliador e BootGuard vivem em `ufo-core` como
-  máquinas de estado que recebem `now` e as leituras por parâmetro e devolvem ações.
-- **Consequências:** testes determinísticos sem relógio real. O daemon só conecta essas
-  máquinas a timers e ao ator.
+- **Decision:** the Watchdog, Experiment, Reconciler and BootGuard live in `ufo-core` as state
+  machines that receive `now` and the readings as parameters and return actions.
+- **Consequences:** deterministic tests without a real clock. The daemon only wires these
+  machines to timers and to the actor.
 
-### ADR-004 — Transação de aplicação ordenada, com rollback
+### ADR-004 — Ordered apply transaction, with rollback
 
-- **Contexto:** suspeita-se que o EC reprograme PL1/PL2 e os boosts ao trocar de perfil
-  (confirmação no E1).
-- **Decisão:** aplicar nesta ordem:
-  1. snapshot do estado atual;
-  2. perfil de plataforma;
-  3. espera de assentamento (tempo medido no E1);
+- **Context:** the EC is suspected of reprogramming PL1/PL2 and the boosts on profile changes
+  (confirmation in E1).
+- **Decision:** apply in this order:
+  1. snapshot of the current state;
+  2. platform profile;
+  3. settle delay (duration measured in E1);
   4. RAPL;
   5. turbo;
-  6. ventoinhas;
+  6. fans;
   7. GPU.
 
-  Cada escrita é verificada por read-after-write, com tolerância de uma unidade de hardware
-  (medida no E3). Em falha, rollback ao snapshot e erro estruturado ao cliente.
-- **Consequências:** aplicar um perfil deixa de ser uma sequência de escritas soltas e passa a ser
-  uma operação atômica do ponto de vista do usuário.
+  Every write is verified by read-after-write, with a tolerance of one hardware unit (measured
+  in E3). On failure, roll back to the snapshot and return a structured error to the client.
+- **Consequences:** applying a profile stops being a series of loose writes and becomes an
+  atomic operation from the user's point of view.
 
-### ADR-005 — Estratégia para o Intel RAPL
+### ADR-005 — Intel RAPL strategy
 
-- **Contexto:** coexistem as zonas MSR (`intel-rapl:N`) e MMIO (`intel-rapl-mmio:N`), e o limite
-  efetivo é o menor das duas. O `constraint_0_max_power_uw` (55 W) fica abaixo do PL1 de fábrica
-  (60 W).
-- **Decisão:**
-  - Escrever somente na zona MSR. A MMIO é lida como teto externo, e o efetivo exibido é o menor
-    das duas.
-  - A faixa permitida é a interseção de: piso e teto do `safety.toml`; teto de firmware aprendido
-    (o maior valor que o próprio firmware programou, persistido por versão de BIOS), ignorado
-    quando `allow_above_factory = true`; e a regra `PL2 ≥ PL1`.
-  - `max_power_uw` é informativo, nunca teto.
-  - Requisições fora da faixa são rejeitadas, e o erro informa a faixa efetiva (sem clamp
-    silencioso).
-  - `EACCES`/`EPERM` na escrita viram `LockedByFirmware`/`PermissionDenied`.
-- **Consequências:** baixar a potência sempre funciona enquanto MMIO ≥ alvo. Se um agente baixar
-  a MMIO, isso aparece como teto externo, não como falha do ufo.
+- **Context:** the MSR (`intel-rapl:N`) and MMIO (`intel-rapl-mmio:N`) zones coexist, and the
+  effective limit is the lower of the two. `constraint_0_max_power_uw` (55 W) is below the
+  factory PL1 (60 W).
+- **Decision:**
+  - Write only to the MSR zone. MMIO is read as an external ceiling, and the displayed
+    effective value is the lower of the two.
+  - The allowed range is the intersection of: the `safety.toml` floor and ceiling; the learned
+    firmware ceiling (the highest value the firmware itself programmed, persisted per BIOS
+    version), ignored when `allow_above_factory = true`; and the `PL2 ≥ PL1` rule.
+  - `max_power_uw` is informational, never a ceiling.
+  - Out-of-range requests are rejected and the error reports the effective range (no silent
+    clamping).
+  - `EACCES`/`EPERM` on write become `LockedByFirmware`/`PermissionDenied`.
+- **Consequences:** lowering power always works while MMIO ≥ target. If an agent lowers MMIO,
+  it shows up as an external ceiling, not as a ufo failure.
 
-### ADR-006 — GPU: NVML carregado em runtime, locked clocks e guarda de RTD3
+### ADR-006 — GPU: NVML loaded at runtime, locked clocks and an RTD3 guard
 
-- **Decisão:**
-  - `nvml-wrapper` carrega `libnvidia-ml.so.1` em runtime; sem NVIDIA, a capability
-    simplesmente não existe.
-  - O power limit precisa caber em `[min, max]` dinâmico ∩ safety. Se retornar `NotSupported` ou
-    não tiver efeito (por exemplo, com `nvidia-powerd`), o fallback são locked clocks
+- **Decision:**
+  - `nvml-wrapper` loads `libnvidia-ml.so.1` at runtime; without NVIDIA the capability simply
+    does not exist.
+  - The power limit must fit the dynamic `[min, max]` ∩ safety. If it returns `NotSupported` or
+    has no effect (for example with `nvidia-powerd`), the fallback is locked clocks
     (`set_gpu_locked_clocks`).
-  - Antes de qualquer chamada NVML, checar `power/runtime_status` da dGPU no PCI. Se estiver
-    `suspended`, não chamar e usar a temperatura do EC (`alienware_wmi/temp2`).
-- **Consequências:** o controle de GPU continua determinístico em notebooks com Dynamic Boost, e
-  a telemetria nunca impede a dGPU de dormir.
+  - Before any NVML call, check the dGPU `power/runtime_status` on PCI. If it is `suspended`,
+    skip the call and use the EC temperature (`alienware_wmi/temp2`).
+- **Consequences:** GPU control stays deterministic on laptops with Dynamic Boost, and
+  telemetry never keeps the dGPU from sleeping.
 
-### ADR-007 — Agentes externos e reconciliação
+### ADR-007 — External agents and reconciliation
 
-- **Contexto:** `awccd`, `thermald --adaptive`, `tuned-ppd` (slider do KDE, troca AC/bateria) e
-  `nvidia-powerd` escrevem no mesmo hardware.
-- **Decisão:**
-  - **Detecção:** pela API D-Bus do systemd (`GetUnit`/`ActiveState`), sem subprocesso.
-  - **`awccd` ativo:** o ufod fica em observe-only e recusa escritas.
-  - **Platform profile alterado de fora:** padrão `follow`. O ufod registra `ExternalOverride` e
-    reaplica os demais knobs do perfil ativo; `reassert` é opcional.
-  - **Desvio de RAPL, turbo ou GPU:** reaplica com backoff exponencial. Após N reversões numa
-    janela, entra em `Contended { agente }`, para de insistir e sinaliza na UI.
-  - Os parâmetros ficam em `[reconcile]` no `safety.toml`.
-- **Consequências:** sem "guerra" de escritas com o firmware ou com o tuned, e o usuário vê quem
-  está sobrescrevendo.
+- **Context:** `awccd`, `thermald --adaptive`, `tuned-ppd` (KDE slider, AC/battery switch) and
+  `nvidia-powerd` write to the same hardware.
+- **Decision:**
+  - **Detection:** through the systemd D-Bus API (`GetUnit`/`ActiveState`), without
+    subprocesses.
+  - **`awccd` active:** ufod stays observe-only and refuses writes.
+  - **Platform profile changed externally:** `follow` by default. ufod records an
+    `ExternalOverride` event and re-applies the other knobs of the active profile; `reassert`
+    is optional.
+  - **RAPL, turbo or GPU drift:** re-apply with exponential backoff. After N reverts within a
+    window, enter `Contended { agent }`, stop insisting and report it in the UI.
+  - The parameters live in `[reconcile]` in `safety.toml`.
+- **Consequences:** no write "war" with the firmware or with tuned, and the user sees who is
+  overriding what.
 
-### ADR-008 — Telemetria
+### ADR-008 — Telemetry
 
-- **Decisão:**
-  - **Coleta:** 1 Hz para um ring buffer de 3600 amostras.
-  - **Banco:** SQLite em WAL (`synchronous=NORMAL`, `auto_vacuum=INCREMENTAL`, migrações via
-    `user_version`).
-  - **Esquema:** `metrics(id, key, unit)` mais tabelas estreitas `WITHOUT ROWID` com chave
-    `(metric_id, ts)`: `samples_raw` (valor), `samples_1m` e `samples_1h` (`avg`, `min`, `max`,
-    `count`).
-  - **Escrita:** em lote a cada 10 s.
-  - **Rollups:** idempotentes, com watermark em `rollup_state`; a média é ponderada pela contagem.
-  - **Retenção:** 24 h / 30 d / 365 d.
-  - **Estados discretos** (perfil, fonte de energia, experimentos, watchdog, overrides externos):
-    tabela `events`.
-  - **Consultas:** raw, 1m, 5m, 15m (agregados de `samples_1m`) e 1h, com limite de pontos.
-- **Consequências:** cerca de 35 MB em regime permanente, desgaste de SSD desprezível, e métricas
-  dinâmicas (número variável de ventoinhas) sem mudar o esquema.
+- **Decision:**
+  - **Sampling:** 1 Hz into a ring buffer of 3600 samples.
+  - **Database:** SQLite in WAL mode (`synchronous=NORMAL`, `auto_vacuum=INCREMENTAL`,
+    migrations through `user_version`).
+  - **Schema:** `metrics(id, key, unit)` plus narrow `WITHOUT ROWID` tables keyed by
+    `(metric_id, ts)`: `samples_raw` (value), `samples_1m` and `samples_1h` (`avg`, `min`,
+    `max`, `count`).
+  - **Writes:** batched every 10 s.
+  - **Rollups:** idempotent, with a watermark in `rollup_state`; the average is weighted by
+    count.
+  - **Retention:** 24 h / 30 d / 365 d.
+  - **Discrete state** (profile, power source, experiments, watchdog, external overrides): an
+    `events` table.
+  - **Queries:** raw, 1m, 5m, 15m (aggregated from `samples_1m`) and 1h, with a point cap.
+- **Consequences:** about 35 MB in steady state, negligible SSD wear, and dynamic metrics (a
+  variable number of fans) without schema changes.
 
-### ADR-009 — API D-Bus tipada
+### ADR-009 — Typed D-Bus API
 
-- **Decisão:**
-  - DTOs com `zvariant::Type` no `ufo-core` (feature `dbus`), compartilhados por daemon, CLI e
-    GUI.
-  - Nenhuma string recebida vira comando; toda entrada é convertida em newtypes e validada pela
-    política antes de chegar ao ator.
-  - Operações mutáveis têm rate limit e fila de profundidade limitada.
-- **Consequências:** a classe de falha do AWCC (injeção de comando como root) não existe por
-  construção.
+- **Decision:**
+  - DTOs with `zvariant::Type` in `ufo-core` (`dbus` feature), shared by the daemon, the CLI and
+    the GUI.
+  - No received string ever becomes a command; every input is converted into newtypes and
+    validated by the policy before reaching the actor.
+  - Mutating operations are rate-limited and use a bounded queue.
+- **Consequences:** the AWCC class of flaw (command injection as root) does not exist by
+  construction.
 
-### ADR-010 — Perfis e boot seguro
+### ADR-010 — Profiles and safe boot
 
-- **Decisão:**
-  - Perfis built-in (os perfis de firmware) mais perfis do usuário em `/var/lib/ufo/profiles/`.
-  - Estados `Draft → Confirmed → BootValidated`. `Confirmed` exige ter sobrevivido a um
-    experimento confirmado; `BootValidated` é uma marcação explícita do usuário.
-  - No startup, só um perfil `BootValidated` pode ser restaurado.
-  - Antes de restaurar no boot, o daemon grava uma sentinela com o `boot_id` e a remove depois de
-    alguns minutos estáveis. Se encontrar sentinela de um boot anterior, não restaura e registra o
-    evento.
-- **Consequências:** um perfil instável nunca entra em loop de boot.
+- **Decision:**
+  - Built-in profiles (the firmware profiles) plus user profiles in `/var/lib/ufo/profiles/`.
+  - Statuses `Draft → Confirmed → BootValidated`. `Confirmed` requires surviving a confirmed
+    experiment; `BootValidated` is an explicit user flag.
+  - At startup, only a `BootValidated` profile may be restored.
+  - Before restoring at boot, the daemon writes a sentinel with the `boot_id` and removes it
+    after a few stable minutes. If it finds a sentinel from an earlier boot, it does not
+    restore and records the event.
+- **Consequences:** an unstable profile never ends up in a boot loop.
 
-### ADR-011 — Experimentos resistentes a falhas
+### ADR-011 — Crash-resistant experiments
 
-- **Decisão:**
-  - O snapshot é gravado de forma atômica (arquivo temporário + `fsync` + `rename`) antes de
-    aplicar, junto com o `boot_id`.
-  - Timeout padrão de 30 s; sem confirmação, rollback.
-  - Daemon reiniciado no mesmo boot: rollback. Novo boot: descarta o snapshot (o firmware já
-    voltou ao padrão) e registra.
-  - `PrepareForSleep(true)` do logind com experimento ativo: rollback antes de suspender. Após o
-    resume, os perfis confirmados são reaplicados.
-- **Consequências:** nenhum valor experimental sobrevive a crash, reinício ou suspensão sem
-  confirmação explícita.
+- **Decision:**
+  - The snapshot is written atomically (temporary file + `fsync` + `rename`) before applying,
+    together with the `boot_id`.
+  - Default timeout of 30 s; without confirmation, roll back.
+  - Daemon restarted within the same boot: roll back. New boot: discard the snapshot (the
+    firmware is already back to its defaults) and record it.
+  - logind `PrepareForSleep(true)` with an active experiment: roll back before suspending.
+    After resume, confirmed profiles are re-applied.
+- **Consequences:** no experimental value survives a crash, restart or suspend without explicit
+  confirmation.
 
-### ADR-012 — Watchdog térmico
+### ADR-012 — Thermal watchdog
 
-- **Decisão:**
-  - Limiares configuráveis: CPU ≥ 95 °C ou GPU ≥ 86 °C sustentados por 10 s.
-  - Só atua com experimento ativo ou perfil customizado aplicado. Com perfis de firmware, quem
-    protege é o próprio firmware.
-  - Ao disparar: aborta o experimento, aplica `balanced` com os limites de firmware, emite
-    `WatchdogTripped`, registra em log e telemetria e entra em cooldown.
-  - A recuperação exige ficar abaixo de `limiar − histerese`.
-  - Sensores ausentes durante um experimento contam como condição de aborto.
-- **Consequências:** liberdade para experimentar, com uma rede de proteção testável.
+- **Decision:**
+  - Configurable thresholds: CPU ≥ 95 °C or GPU ≥ 86 °C sustained for 10 s.
+  - Acts only while an experiment or a custom profile is applied. With firmware profiles, the
+    firmware itself provides protection.
+  - On trip: abort the experiment, apply `balanced` with the firmware limits, emit
+    `WatchdogTripped`, record it in the log and telemetry, and enter a cooldown.
+  - Recovery requires staying below `threshold − hysteresis`.
+  - Missing sensors during an experiment count as an abort condition.
+- **Consequences:** freedom to experiment, with a testable safety net.
 
-### ADR-013 — Tecla G com filtro no kernel
+### ADR-013 — G key with in-kernel filtering
 
-- **Decisão:**
-  - Uma regra hwdb mapeia o scancode da tecla G (104 no teclado AT) para um keycode dedicado.
-  - O daemon abre só o teclado interno e aplica `EVIOCSMASK` para receber apenas esse keycode. O
-    filtro fica no kernel, então nenhuma outra tecla chega ao processo.
-  - Debounce de 300 ms.
-  - Recurso desligável na configuração.
-- **Consequências:** paridade com o AWCC sem transformar um daemon root num keylogger em
-  potencial. Exige `DeviceAllow` de input na unit e um `ioctl` com `unsafe` justificado.
+- **Decision:**
+  - An hwdb rule maps the G key scancode (104 on the AT keyboard) to a dedicated keycode.
+  - The daemon opens only the internal keyboard and applies `EVIOCSMASK` to receive only that
+    keycode. The filter lives in the kernel, so no other key ever reaches the process.
+  - 300 ms debounce.
+  - The feature can be disabled in the configuration.
+- **Consequences:** parity with AWCC without turning a root daemon into a potential keylogger.
+  Requires an input `DeviceAllow` in the unit and an `ioctl` with justified `unsafe`.
 
-### ADR-014 — GUI em Tauri v2
+### ADR-014 — GUI in Tauri v2
 
-- **Decisão:**
-  - React/TS (Vite) com uPlot. O backend Rust do app usa `zbus` no barramento de sistema e
-    repassa eventos ao frontend.
-  - Sem plugins `shell`/`fs`; CSP estrita; recusa rodar como root.
-  - No início do `main`, se detectar NVIDIA + Wayland e o usuário não tiver definido a variável,
-    define `WEBKIT_DISABLE_DMABUF_RENDERER=1` (contorna a tela branca do WebKitGTK).
-  - O AppImage contém só a GUI e, sem daemon instalado, mostra diagnóstico e um assistente via
-    PackageKit (D-Bus/polkit, sem subprocesso).
-- **Consequências:** UI e gráficos ricos, ao custo de mais RAM e da dependência de WebKitGTK.
+- **Decision:**
+  - React/TS (Vite) with uPlot. The app's Rust backend uses `zbus` on the system bus and
+    forwards events to the frontend.
+  - No `shell`/`fs` plugins; strict CSP; refuses to run as root.
+  - At the start of `main`, if NVIDIA + Wayland are detected and the user has not set the
+    variable, set `WEBKIT_DISABLE_DMABUF_RENDERER=1` (works around the WebKitGTK white screen).
+  - The AppImage contains only the GUI and, without an installed daemon, shows diagnostics and
+    an installation assistant through PackageKit (D-Bus/polkit, no subprocess).
+- **Consequences:** rich UI and charts, at the cost of more RAM and a WebKitGTK dependency.
 
-## 3. Contrato D-Bus (rascunho v1)
+## 3. D-Bus contract (draft v1)
 
-- **Nome:** `io.github.lucastelso.Ufo1`
-- **Objeto:** `/io/github/lucastelso/Ufo1`
+- **Name:** `io.github.lucastelso.Ufo1`
+- **Object:** `/io/github/lucastelso/Ufo1`
 
 ### `io.github.lucastelso.Ufo1.Manager`
 
-| Membro | Tipo | Autorização |
+| Member | Kind | Authorization |
 |---|---|---|
-| `GetState() → State` | método | livre |
-| `GetCapabilities() → Capabilities` | método | livre |
-| `ListProfiles() → a(Profile)` | método | livre |
-| `ApplyProfile(name: s)` | método | `…ufo.apply-profile` |
-| `ToggleGMode()` | método | `…ufo.apply-profile` |
-| `RestoreFirmwareDefaults()` | método | `…ufo.apply-profile` |
-| `StartExperiment(spec: ProfileSpec, timeout_s: u) → id: s` | método | `…ufo.experiment` |
-| `ConfirmExperiment(id: s)` | método | quem iniciou o experimento ou `…ufo.experiment` |
-| `RevertExperiment(id: s)` | método | livre (reverter é sempre seguro) |
-| `SaveProfile(profile: Profile)` / `DeleteProfile(name: s)` | método | `…ufo.manage-profiles` |
-| `SetBootValidated(name: s, value: b)` | método | `…ufo.manage-profiles` |
-| `StateChanged(State)` | sinal | — |
-| `ExperimentStarted(id: s, deadline_unix: x)` / `ExperimentEnded(id: s, outcome: s, reason: s)` | sinal | — |
-| `WatchdogTripped(sensor: s, temp_mc: i, sustained_s: u)` | sinal | — |
-| `ExternalOverride(knob: s, expected: s, observed: s, agent: s)` | sinal | — |
+| `GetState() → State` | method | open |
+| `GetCapabilities() → Capabilities` | method | open |
+| `ListProfiles() → a(Profile)` | method | open |
+| `ApplyProfile(name: s)` | method | `…ufo.apply-profile` |
+| `ToggleGMode()` | method | `…ufo.apply-profile` |
+| `RestoreFirmwareDefaults()` | method | `…ufo.apply-profile` |
+| `StartExperiment(spec: ProfileSpec, timeout_s: u) → id: s` | method | `…ufo.experiment` |
+| `ConfirmExperiment(id: s)` | method | whoever started the experiment, or `…ufo.experiment` |
+| `RevertExperiment(id: s)` | method | open (reverting is always safe) |
+| `SaveProfile(profile: Profile)` / `DeleteProfile(name: s)` | method | `…ufo.manage-profiles` |
+| `SetBootValidated(name: s, value: b)` | method | `…ufo.manage-profiles` |
+| `StateChanged(State)` | signal | — |
+| `ExperimentStarted(id: s, deadline_unix: x)` / `ExperimentEnded(id: s, outcome: s, reason: s)` | signal | — |
+| `WatchdogTripped(sensor: s, temp_mc: i, sustained_s: u)` | signal | — |
+| `ExternalOverride(knob: s, expected: s, observed: s, agent: s)` | signal | — |
 
 ### `io.github.lucastelso.Ufo1.Telemetry`
 
-| Membro | Tipo |
+| Member | Kind |
 |---|---|
-| `Sample(ts_ms: x, values: a(sd), profile: s, power_source: s)` | sinal a 1 Hz |
-| `Recent(seconds: u) → a(Sample)` | método (ring buffer) |
-| `Query(metrics: as, from: x, to: x, granularity: s) → a(Series)` | método |
-| `Events(since: x, limit: u) → a(Event)` | método |
-| `ListMetrics() → a(Metric)` | método |
+| `Sample(ts_ms: x, values: a(sd), profile: s, power_source: s)` | signal at 1 Hz |
+| `Recent(seconds: u) → a(Sample)` | method (ring buffer) |
+| `Query(metrics: as, from: x, to: x, granularity: s) → a(Series)` | method |
+| `Events(since: x, limit: u) → a(Event)` | method |
+| `ListMetrics() → a(Metric)` | method |
 
-Chaves de métrica: `cpu.temp`, `gpu.temp`, `cpu.power`, `gpu.power`, `fan.<id>.rpm` e
-`fan.<id>.pct`. Granularidades: `raw`, `1m`, `5m`, `15m` e `1h`.
+Metric keys: `cpu.temp`, `gpu.temp`, `cpu.power`, `gpu.power`, `fan.<id>.rpm` and
+`fan.<id>.pct`. Granularities: `raw`, `1m`, `5m`, `15m` and `1h`.
 
-### Erros
+### Errors
 
 `io.github.lucastelso.Ufo1.Error.`{`NotAuthorized`, `SafetyViolation`, `Unsupported`,
-`ObserveOnly`, `Busy`, `NotFound`, `Hardware`, `Contended`}. `SafetyViolation` traz a faixa
-efetiva permitida.
+`ObserveOnly`, `Busy`, `NotFound`, `Hardware`, `Contended`}. `SafetyViolation` carries the
+effective allowed range.
 
 ### Polkit
 
-| Ação | `allow_any` | `allow_inactive` | `allow_active` |
+| Action | `allow_any` | `allow_inactive` | `allow_active` |
 |---|---|---|---|
 | `io.github.lucastelso.ufo.apply-profile` | `auth_admin` | `auth_admin` | `yes` |
 | `io.github.lucastelso.ufo.experiment` | `auth_admin` | `auth_admin` | `auth_admin_keep` |
 | `io.github.lucastelso.ufo.manage-profiles` | `auth_admin` | `auth_admin` | `auth_admin_keep` |
 
-O `allow_active=yes` em `apply-profile` permite trocar perfis já confirmados sem senha, o que
-viabiliza a integração com o gamemode. Administradores locais podem ajustar via
-`/etc/polkit-1/rules.d`.
+`allow_active=yes` on `apply-profile` allows switching between already confirmed profiles
+without a password, which enables the gamemode integration. Local administrators can adjust
+this through `/etc/polkit-1/rules.d`.
 
-## 4. `safety.toml` (rascunho)
+## 4. `safety.toml` (draft)
 
-Os valores finais e a validação são definidos nas Fases 2 e 8. Os tetos abaixo são limites
-externos genéricos: com `allow_above_factory = false`, o teto aprendido do firmware prevalece.
+Final values and validation are defined in Phases 2 and 8. The ceilings below are generic outer
+bounds: with `allow_above_factory = false`, the learned firmware ceiling prevails.
 
 ```toml
 [cpu]
-pl1_min_w = 15.0            # abaixo disso o sistema pode travar por throttling extremo
+pl1_min_w = 15.0            # below this the system may hang from extreme throttling
 pl1_max_w = 120.0
 pl2_max_w = 160.0
 allow_above_factory = false
 
 [gpu]
-power_min_w = 35.0          # a NVML reporta piso de 1 W, sem uso prático
+power_min_w = 35.0          # NVML reports a 1 W floor, which is not usable in practice
 power_max_w = 120.0
-clock_floor_mhz = 600       # menor clock máximo aceito em locked clocks
+clock_floor_mhz = 600       # lowest locked-clock maximum accepted
 
 [watchdog]
 cpu_critical_c = 95
@@ -329,42 +335,42 @@ window_s = 300
 platform_profile = "follow" # follow | reassert
 ```
 
-Se o arquivo existir mas for inválido, o daemon **falha fechado**: fica em observe-only e
-reporta o erro.
+If the file exists but is invalid, the daemon **fails closed**: it stays observe-only and
+reports the error.
 
-## 5. Modelo de ameaças
+## 5. Threat model
 
-**Ativos:** integridade térmica do hardware; estabilidade do sistema; privacidade do usuário
-(entrada de teclado); integridade do processo root; dados de telemetria (baixa sensibilidade).
+**Assets:** thermal integrity of the hardware; system stability; user privacy (keyboard input);
+integrity of the root process; telemetry data (low sensitivity).
 
-**Atores:** processo malicioso na sessão do usuário; outros usuários locais; conteúdo hostil na
-webview da GUI; arquivos de perfil ou estado corrompidos. Não há superfície de rede: o daemon só
-escuta o barramento de sistema.
+**Actors:** a malicious process in the user session; other local users; hostile content in the
+GUI webview; corrupted profile or state files. There is no network surface: the daemon only
+listens on the system bus.
 
-**Fronteiras de confiança:** barramento D-Bus (usuário → root); sysfs e drivers (kernel);
-`libnvidia-ml` (FFI fechada rodando como root); `/etc/ufo` e `/var/lib/ufo`, ambos só do root.
+**Trust boundaries:** the D-Bus bus (user → root); sysfs and drivers (kernel); `libnvidia-ml`
+(closed-source FFI running as root); `/etc/ufo` and `/var/lib/ufo`, both root-only.
 
-| # | Ameaça | Mitigação |
+| # | Threat | Mitigation |
 |---|---|---|
-| T1 | Injeção de comando como root (a classe do AWCC) | sem shell nem subprocesso; API tipada; newtypes |
-| T2 | Valores fora da faixa danificam o hardware ou travam o sistema | interseção hardware ∩ `safety.toml` ∩ firmware; rejeição explícita; watchdog; experimentos com rollback; boot seguro |
-| T3 | Controle não autorizado (outros usuários, apps em segundo plano) | polkit por ação; sem senha só para perfis confirmados na sessão ativa |
-| T4 | Negação de serviço por excesso de requisições | rate limit, ator single-flight, filas limitadas, limite de pontos nas consultas |
-| T5 | Keylogging pelo recurso da tecla G | `EVIOCSMASK` no kernel; recurso desligável; nada de entrada registrado em log |
-| T6 | Arquivos de perfil ou estado adulterados | diretório de estado 0700 root; parse validado; falha fechada |
-| T7 | XSS ou comprometimento da webview | GUI sem privilégios, sem plugins `shell`/`fs`, CSP estrita; o daemon revalida tudo |
-| T8 | Cadeia de suprimentos | `Cargo.lock` e `package-lock.json` versionados; dependências mínimas; auditoria de licenças |
-| T9 | Raio de dano de um daemon comprometido (inclusive via FFI da NVML) | `ProtectSystem=strict`, `ReadWritePaths` mínimos, `PrivateNetwork`, `DevicePolicy=closed`, `CapabilityBoundingSet` e `SystemCallFilter` mínimos, `NoNewPrivileges` |
-| T10 | Oscilação por disputa com firmware ou outros agentes | backoff e estado `Contended` (ADR-007) |
-| T11 | Path traversal via nomes do sysfs | caminhos construídos só a partir de entradas descobertas sob `sysfs_root`; nomes validados |
-| T12 | Experimento sobrevivendo a reboot ou suspend | `boot_id` no snapshot e rollback em `PrepareForSleep` (ADR-011) |
+| T1 | Command injection as root (the AWCC class) | no shell or subprocess; typed API; newtypes |
+| T2 | Out-of-range values damage the hardware or hang the system | intersection of hardware ∩ `safety.toml` ∩ firmware; explicit rejection; watchdog; experiments with rollback; safe boot |
+| T3 | Unauthorized control (other users, background apps) | polkit per action; password-free only for confirmed profiles in the active session |
+| T4 | Denial of service through request flooding | rate limit, single-flight actor, bounded queues, point cap on queries |
+| T5 | Keylogging through the G key feature | `EVIOCSMASK` in the kernel; feature can be disabled; no input is logged |
+| T6 | Tampered profile or state files | state directory 0700 root; validated parsing; fail closed |
+| T7 | XSS or webview compromise | unprivileged GUI, no `shell`/`fs` plugins, strict CSP; the daemon re-validates everything |
+| T8 | Supply chain | `Cargo.lock` and `package-lock.json` under version control; minimal dependencies; license auditing |
+| T9 | Blast radius of a compromised daemon (including through NVML FFI) | `ProtectSystem=strict`, minimal `ReadWritePaths`, `PrivateNetwork`, `DevicePolicy=closed`, minimal `CapabilityBoundingSet` and `SystemCallFilter`, `NoNewPrivileges` |
+| T10 | Oscillation from fights with firmware or other agents | backoff and the `Contended` state (ADR-007) |
+| T11 | Path traversal through sysfs names | paths built only from entries discovered under `sysfs_root`; names validated |
+| T12 | An experiment surviving reboot or suspend | `boot_id` in the snapshot and rollback on `PrepareForSleep` (ADR-011) |
 
-**Riscos residuais:** regras polkit afrouxadas pelo administrador; bugs de firmware ou EC; a
-biblioteca NVML é código fechado executado como root (mitigado pelo sandbox).
+**Residual risks:** polkit rules loosened by the administrator; firmware or EC bugs; the NVML
+library is closed-source code running as root (mitigated by the sandbox).
 
-## 6. Observabilidade
+## 6. Observability
 
-`tracing` com `tracing-journald` quando o daemon roda sob o systemd (`JOURNAL_STREAM`) e
-`tracing-subscriber` (fmt) no desenvolvimento. Eventos relevantes (perfis, experimentos,
-watchdog, overrides externos, fonte de energia) também vão para a tabela `events` da
-telemetria, consultável pela CLI e pela GUI.
+`tracing` with `tracing-journald` when the daemon runs under systemd (`JOURNAL_STREAM`) and
+`tracing-subscriber` (fmt) during development. Relevant events (profiles, experiments,
+watchdog, external overrides, power source) also go to the telemetry `events` table, which the
+CLI and the GUI can query.
