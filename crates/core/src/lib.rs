@@ -1,0 +1,3 @@
+//! Pure domain layer of ufo: validated units, safety rules, HAL ports and state machines.
+//!
+//! This crate performs no I/O.

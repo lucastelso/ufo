@@ -1,0 +1,17 @@
+[package]
+name = "ufo-daemon"
+description = "Privileged ufo daemon: hardware control, safety guardrails and telemetry over D-Bus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ufod"
+path = "src/main.rs"
+
+[dependencies]
+
+[lints]
+workspace = true
