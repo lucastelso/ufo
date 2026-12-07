@@ -1,1 +1,13 @@
 //! Hardware abstraction layer of ufo: adapters implementing the ports defined in `ufo-core`.
+//!
+//! Every sysfs adapter works below an injectable [`SysfsRoot`], so tests run against
+//! simulated trees (`fixtures`) and the daemon logic can be tested with `mock::MockHal`, both
+//! behind the `test-support` feature.
+#![forbid(unsafe_code)]
+
+pub mod sysfs;
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures;
+
+pub use sysfs::SysfsRoot;

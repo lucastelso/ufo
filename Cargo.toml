@@ -15,6 +15,9 @@ rust-version = "1.100"
 license = "GPL-3.0-or-later"
 publish = false
 
+[workspace.dependencies]
+ufo-core = { path = "crates/core" }
+
 [workspace.lints.rust]
 unsafe_code = "deny"
 
