@@ -10,6 +10,8 @@ pub mod sysfs;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixtures;
+#[cfg(any(test, feature = "test-support"))]
+pub mod mock;
 
 pub use discovery::{Discovery, DiscoveryReport, discover};
 pub use sysfs::SysfsRoot;
