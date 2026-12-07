@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod capabilities;
+pub mod experiment;
 pub mod gpu;
 pub mod hal;
 pub mod power;
