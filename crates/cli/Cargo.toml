@@ -1,0 +1,17 @@
+[package]
+name = "ufo-cli"
+description = "Unprivileged command-line client for the ufo daemon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ufoctl"
+path = "src/main.rs"
+
+[dependencies]
+
+[lints]
+workspace = true

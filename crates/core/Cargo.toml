@@ -1,0 +1,13 @@
+[package]
+name = "ufo-core"
+description = "Pure domain for ufo: validated newtypes, safety policy, HAL ports and state machines"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
