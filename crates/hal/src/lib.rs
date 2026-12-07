@@ -5,9 +5,11 @@
 //! behind the `test-support` feature.
 #![forbid(unsafe_code)]
 
+pub mod discovery;
 pub mod sysfs;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixtures;
 
+pub use discovery::{Discovery, DiscoveryReport, discover};
 pub use sysfs::SysfsRoot;
