@@ -9,6 +9,7 @@ use ufo_core::hal::HalError;
 
 pub mod hwmon;
 pub mod platform_profile;
+pub mod rapl;
 
 /// Root of the sysfs tree. `/sys` in production; a temporary directory in tests.
 #[derive(Debug, Clone, PartialEq, Eq)]
