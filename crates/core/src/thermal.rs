@@ -91,6 +91,12 @@ impl FromStr for ThermalProfile {
 pub struct FanId(u8);
 
 impl FanId {
+    /// For compile-time constants only: channel 0 fails const evaluation.
+    pub const fn new_const(channel: u8) -> Self {
+        assert!(channel != 0, "fan channels are 1-based");
+        Self(channel)
+    }
+
     pub fn new(channel: u8) -> Result<Self, UnitError> {
         if channel == 0 {
             return Err(UnitError::OutOfRange {

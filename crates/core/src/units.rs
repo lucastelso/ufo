@@ -290,6 +290,12 @@ pub struct Rpm(u32);
 impl Rpm {
     pub const MAX: u32 = 30_000;
 
+    /// For compile-time constants only: an out-of-range value fails const evaluation.
+    pub const fn new_const(rpm: u32) -> Self {
+        assert!(rpm <= Self::MAX, "fan speed out of range");
+        Self(rpm)
+    }
+
     pub fn new(rpm: u32) -> Result<Self, UnitError> {
         if rpm > Self::MAX {
             return Err(UnitError::OutOfRange {

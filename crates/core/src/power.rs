@@ -94,6 +94,15 @@ pub struct WattRange {
 }
 
 impl WattRange {
+    /// For compile-time constants only: an inverted range fails const evaluation.
+    pub const fn new_const(min: Watts, max: Watts) -> Self {
+        assert!(
+            min.as_milliwatts() <= max.as_milliwatts(),
+            "inverted power range"
+        );
+        Self { min, max }
+    }
+
     pub fn new(min: Watts, max: Watts) -> Result<Self, PowerLimitError> {
         if min > max {
             return Err(PowerLimitError::InvertedRange { min, max });
