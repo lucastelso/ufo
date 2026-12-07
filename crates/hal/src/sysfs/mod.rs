@@ -8,8 +8,11 @@ use std::str::FromStr;
 use ufo_core::hal::HalError;
 
 pub mod hwmon;
+pub mod pci;
 pub mod platform_profile;
+pub mod power_supply;
 pub mod rapl;
+pub mod turbo;
 
 /// Root of the sysfs tree. `/sys` in production; a temporary directory in tests.
 #[derive(Debug, Clone, PartialEq, Eq)]
