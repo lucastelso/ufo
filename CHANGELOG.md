@@ -16,3 +16,11 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Documentação da Fase 0: inventário de hardware do Dell G15 5530 e roteiro de experimentos
   (`docs/HARDWARE_DISCOVERY.md`), paridade com o AWCC 1.15.0 (`docs/AWCC_PARITY.md`) e
   arquitetura com ADRs, contrato D-Bus e modelo de ameaças (`docs/ARCHITECTURE.md`).
+- `ufo-core`: newtypes validados (`Watts`, `Celsius`, `Rpm`, `Percent`, `ClockMhz`,
+  `FanBoost`), limites de CPU com a invariante `PL2 ≥ PL1`, limite efetivo entre RAPL MSR e
+  MMIO, cálculo de potência por energia com wraparound, perfis térmicos do kernel, alvos de GPU
+  com fallback para locked clocks e perfis com ciclo `Draft → Confirmed → BootValidated`.
+- `ufo-core`: política de segurança (`safety.toml`) com padrões seguros, falha fechada e
+  interseção entre hardware, política e teto do firmware.
+- `ufo-core`: portas síncronas da HAL e máquinas de estado puras para watchdog térmico,
+  experimentos com dead-man's switch, reconciliação com contenção e restauração no boot.
