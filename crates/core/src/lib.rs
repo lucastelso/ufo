@@ -3,5 +3,7 @@
 //! This crate performs no I/O.
 #![forbid(unsafe_code)]
 
+pub mod gpu;
 pub mod power;
+pub mod thermal;
 pub mod units;
