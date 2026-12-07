@@ -66,6 +66,9 @@ Todas aceitas em 2026-12-06.
 - **Decisão:** usar só interfaces do kernel: classe `platform-profile` (handler `alienware-wmi`,
   localizado por `name`), hwmon, powercap, `intel_pstate` e NVML. Nunca escrever no arquivo
   legado `/sys/firmware/acpi/platform_profile`, que replica a escrita em todos os handlers.
+- **Seleção do handler:** `alienware-wmi` quando existir; senão, o único handler, se houver
+  exatamente um; com vários handlers desconhecidos, os perfis ficam somente leitura em vez de
+  escrever num deles ao acaso. O arquivo legado só é usado em kernels sem a classe.
 - **Consequências:** modelos sem suporte do kernel ficam em modo somente leitura; recursos não
   expostos pelo kernel ficam fora até o driver evoluir.
 
@@ -120,6 +123,8 @@ Todas aceitas em 2026-12-06.
   - Requisições fora da faixa são rejeitadas, e o erro informa a faixa efetiva (sem clamp
     silencioso).
   - `EACCES`/`EPERM` na escrita viram `LockedByFirmware`/`PermissionDenied`.
+  - A ordem de escrita mantém `PL2 ≥ PL1` depois de cada escrita: PL1 primeiro, exceto quando o
+    novo PL1 passa do PL2 programado no momento; nesse caso o PL2 vai primeiro.
 - **Consequências:** baixar a potência sempre funciona enquanto MMIO ≥ alvo. Se um agente baixar
   a MMIO, isso aparece como teto externo, não como falha do ufo.
 

@@ -213,6 +213,16 @@ Lighting is out of scope for v1 (see `AWCC_PARITY.md`).
 | RPM above `fan_max` | fan % derived and clamped to 100 |
 | G key on the internal keyboard | in-kernel filtering with `EVIOCSMASK` (ADR-013) |
 
+#### 11.1 HAL validation on this machine
+
+On 2026-12-06 `ufo-hal` discovery ran read-only against the real `/sys`
+(`cargo test -p ufo-hal -- --ignored --nocapture`). It found every port described above with no
+warnings: the `alienware-wmi` handler (6 profiles, current `performance`), fans from
+`alienware_wmi` (5016/5004 RPM, boost 100), CPU temperature from `coretemp` "Package id 0"
+(57 °C), GPU temperature from the EC (43 °C), RAPL MSR 60/80 W and MMIO 116/116 W (effective
+60/80 W), `intel_pstate/no_turbo`, the `Mains` supply (AC) and the dGPU (`active`). Reading
+`energy_uj` without root returned `PermissionDenied`, as expected.
+
 ---
 
 ## Part B — Phase 0b: write experiments

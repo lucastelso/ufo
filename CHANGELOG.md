@@ -26,5 +26,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   intersection of hardware, policy and firmware ceiling.
 - `ufo-core`: synchronous HAL ports and pure state machines for the thermal watchdog,
   dead-man's-switch experiments, reconciliation with contention detection and boot restore.
+- `ufo-hal`: sysfs adapters below an injectable root, discovering devices by name (never by
+  volatile indices): `platform-profile` handler selection (preferring `alienware-wmi`), fans
+  with boost control only through `alienware_wmi`, CPU/EC temperatures, MSR and MMIO RAPL zones
+  with ordered PL1/PL2 writes and read-back, turbo toggle, AC detection and PCI display devices
+  with their runtime power state.
+- `ufo-hal`: discovery that assembles the core `Hardware` ports plus a diagnostics report,
+  validated read-only on the real Dell G15 5530.
+- `ufo-hal` (`test-support` feature): simulated Dell G15 5530 sysfs tree and an in-memory
+  `MockHal` with write log, injected failures and ignored writes.
 - Bilingual documentation: English by default, with a Portuguese (pt-BR) version alongside
   each document.

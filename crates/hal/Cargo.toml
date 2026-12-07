@@ -7,7 +7,18 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Simulated sysfs trees and the in-memory MockHal, for tests in this and dependent crates.
+test-support = ["dep:tempfile"]
+
 [dependencies]
+serde = { version = "1", features = ["derive"] }
+tempfile = { version = "3", optional = true }
+tracing = "0.1"
+ufo-core.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

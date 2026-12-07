@@ -1,0 +1,249 @@
+//! Capability discovery: builds the [`Hardware`] ports available on this machine from sysfs.
+
+use serde::Serialize;
+use ufo_core::hal::Hardware;
+
+use crate::sysfs::SysfsRoot;
+use crate::sysfs::hwmon::{self, SysfsFans, SysfsTemperatures};
+use crate::sysfs::pci::{self, PciDisplayDevice};
+use crate::sysfs::platform_profile::{self, HandlerSelection, PlatformProfileHandler};
+use crate::sysfs::power_supply::SysfsPowerSource;
+use crate::sysfs::rapl::{self, RaplZone, SysfsRapl};
+use crate::sysfs::turbo::SysfsTurbo;
+use ufo_core::hal::ThermalProfileControl;
+
+/// What was found, for diagnostics (`ufoctl doctor`) and logs.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct DiscoveryReport {
+    pub hwmon_devices: Vec<String>,
+    pub fan_source: Option<String>,
+    pub cpu_temperature_source: Option<String>,
+    pub gpu_temperature_source: Option<String>,
+    pub platform_profile_handlers: Vec<PlatformProfileHandler>,
+    pub controlled_platform_profile: Option<String>,
+    pub rapl_zones: Vec<RaplZone>,
+    pub turbo_control: Option<String>,
+    pub power_source: bool,
+    pub display_devices: Vec<PciDisplayDevice>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct Discovery {
+    pub hardware: Hardware,
+    pub report: DiscoveryReport,
+}
+
+/// Discovers sysfs-backed ports. Never fails: a missing capability is a missing port, and
+/// anything surprising is recorded in the report warnings. The GPU port is provided by the
+/// NVML adapter, not here.
+pub fn discover(root: &SysfsRoot) -> Discovery {
+    let mut report = DiscoveryReport::default();
+    let mut hardware = Hardware::default();
+
+    let devices = hwmon::list_devices(root);
+    report.hwmon_devices = devices.iter().map(|d| d.name.clone()).collect();
+
+    if let Some(fans) = SysfsFans::select(&devices) {
+        report.fan_source = Some(fans.source_name().to_owned());
+        hardware.fans = Some(Box::new(fans));
+    }
+    match SysfsTemperatures::select(&devices) {
+        Some(temperatures) => {
+            report.cpu_temperature_source = Some(temperatures.cpu_source().display().to_string());
+            report.gpu_temperature_source =
+                temperatures.gpu_source().map(|p| p.display().to_string());
+            hardware.temperatures = Some(Box::new(temperatures));
+        }
+        None => report.warnings.push(
+            "no CPU temperature sensor found; the thermal watchdog cannot be armed".to_owned(),
+        ),
+    }
+
+    report.platform_profile_handlers = platform_profile::list_handlers(root);
+    match platform_profile::select(root, &report.platform_profile_handlers) {
+        HandlerSelection::Selected(control) => {
+            report.controlled_platform_profile = Some(control.handler_name().to_owned());
+            hardware.thermal = Some(Box::new(control));
+        }
+        HandlerSelection::Ambiguous(names) => report.warnings.push(format!(
+            "several platform-profile handlers ({}) and none is known; thermal profiles stay read-only",
+            names.join(", ")
+        )),
+        HandlerSelection::None => {}
+    }
+
+    report.rapl_zones = rapl::list_package_zones(root);
+    if let Some(rapl) = SysfsRapl::select(&report.rapl_zones) {
+        match rapl.msr_zone() {
+            Some(zone) if zone.enabled == Some(false) => report.warnings.push(format!(
+                "RAPL zone {} is disabled; power limits may not be enforced",
+                zone.id
+            )),
+            Some(_) => {}
+            None => report
+                .warnings
+                .push("no RAPL MSR package zone; CPU power limits are read-only".to_owned()),
+        }
+        hardware.cpu_power = Some(Box::new(rapl));
+    }
+
+    if let Some(turbo) = SysfsTurbo::discover(root) {
+        report.turbo_control = Some(turbo.source().display().to_string());
+        hardware.turbo = Some(Box::new(turbo));
+    }
+
+    if let Some(power_source) = SysfsPowerSource::discover(root) {
+        report.power_source = true;
+        hardware.power_source = Some(Box::new(power_source));
+    }
+
+    report.display_devices = pci::display_devices(root);
+
+    for warning in &report.warnings {
+        tracing::warn!(%warning, "hardware discovery");
+    }
+    Discovery { hardware, report }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixtures::{G15HwmonIndices, SysfsFixture};
+    use ufo_core::thermal::ThermalProfile;
+
+    #[test]
+    fn discovers_every_g15_capability() {
+        let fixture = SysfsFixture::g15_5530().unwrap();
+        let discovery = discover(&fixture.root());
+        let caps = discovery.hardware.capabilities();
+        assert_eq!(caps.thermal_handler.as_deref(), Some("alienware-wmi"));
+        assert_eq!(caps.thermal_profiles.len(), 6);
+        assert!(caps.supports_profile(ThermalProfile::Custom));
+        assert_eq!(caps.fans.len(), 2);
+        assert!(caps.fans.iter().all(|f| f.boost_writable));
+        let cpu = caps.cpu_power.unwrap();
+        assert!(cpu.msr && cpu.mmio && cpu.pl2 && cpu.energy_counter);
+        assert!(caps.turbo);
+        assert!(caps.power_source);
+        assert!(
+            caps.gpu.is_none(),
+            "the GPU port comes from the NVML adapter"
+        );
+
+        let report = &discovery.report;
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        assert_eq!(report.fan_source.as_deref(), Some("alienware_wmi"));
+        assert_eq!(
+            report.controlled_platform_profile.as_deref(),
+            Some("alienware-wmi")
+        );
+        assert_eq!(report.platform_profile_handlers.len(), 2);
+        assert_eq!(report.rapl_zones.len(), 2);
+        assert_eq!(report.display_devices.len(), 2);
+        assert!(report.hwmon_devices.contains(&"dell_smm".to_owned()));
+    }
+
+    #[test]
+    fn discovery_is_independent_of_hwmon_indices() {
+        let shuffled = G15HwmonIndices {
+            ac: 3,
+            bat: 2,
+            alienware_wmi: 11,
+            dell_ddv: 0,
+            dell_smm: 5,
+            coretemp: 1,
+        };
+        let default_fixture = SysfsFixture::g15_5530().unwrap();
+        let shuffled_fixture = SysfsFixture::g15_5530_with_hwmon_indices(shuffled).unwrap();
+        let a = discover(&default_fixture.root());
+        let b = discover(&shuffled_fixture.root());
+        let caps = a.hardware.capabilities();
+        assert_eq!(
+            caps.thermal_profiles.len(),
+            6,
+            "fixture must still exist while comparing"
+        );
+        assert_eq!(caps, b.hardware.capabilities());
+        let b_temps = b.hardware.temperatures.as_ref().unwrap();
+        assert_eq!(b_temps.cpu().unwrap().as_millidegrees(), 56_000);
+    }
+
+    #[test]
+    fn empty_tree_has_no_ports() {
+        let fixture = SysfsFixture::empty().unwrap();
+        let discovery = discover(&fixture.root());
+        assert_eq!(
+            discovery.hardware.capabilities(),
+            ufo_core::capabilities::Capabilities::default()
+        );
+        assert_eq!(
+            discovery.report.warnings.len(),
+            1,
+            "only the missing temperature sensor"
+        );
+    }
+
+    #[test]
+    fn disabled_msr_zone_is_reported() {
+        let fixture = SysfsFixture::g15_5530().unwrap();
+        fixture
+            .write("class/powercap/intel-rapl:0/enabled", "0")
+            .unwrap();
+        let discovery = discover(&fixture.root());
+        assert!(
+            discovery
+                .report
+                .warnings
+                .iter()
+                .any(|w| w.contains("intel-rapl:0 is disabled"))
+        );
+    }
+
+    /// Reads (never writes) the sysfs of the machine running the tests. Run with
+    /// `cargo test -p ufo-hal -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "reads the real /sys of the machine running the tests"]
+    fn discovers_the_running_machine() {
+        let discovery = discover(&SysfsRoot::default());
+        println!("{:#?}", discovery.report);
+        let hw = &discovery.hardware;
+        println!("{:#?}", hw.capabilities());
+        if let Some(thermal) = &hw.thermal {
+            println!("profile: {:?}", thermal.current());
+        }
+        if let Some(fans) = &hw.fans {
+            for fan in fans.fans() {
+                println!(
+                    "fan {}: {:?} rpm, boost {:?}",
+                    fan.id,
+                    fans.rpm(fan.id),
+                    fans.boost(fan.id)
+                );
+            }
+        }
+        if let Some(temps) = &hw.temperatures {
+            println!("cpu {:?}, gpu (EC) {:?}", temps.cpu(), temps.gpu_ec());
+        }
+        if let Some(cpu) = &hw.cpu_power {
+            let limits = cpu.limits();
+            println!("rapl {limits:?}");
+            println!("effective {:?}", limits.map(|l| l.effective()));
+            println!("energy {:?}", cpu.energy());
+        }
+        if let Some(turbo) = &hw.turbo {
+            println!("turbo enabled: {:?}", turbo.enabled());
+        }
+        if let Some(source) = &hw.power_source {
+            println!("power source: {:?}", source.power_source());
+        }
+        for device in &discovery.report.display_devices {
+            println!(
+                "{} {:04x}: {:?}",
+                device.address,
+                device.vendor,
+                device.runtime_status()
+            );
+        }
+    }
+}
