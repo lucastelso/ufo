@@ -5,6 +5,7 @@
 
 pub mod capabilities;
 pub mod gpu;
+pub mod hal;
 pub mod power;
 pub mod profile;
 pub mod safety;
