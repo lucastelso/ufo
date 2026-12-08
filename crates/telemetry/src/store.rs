@@ -136,6 +136,13 @@ impl Store {
         metrics
     }
 
+    pub(crate) fn metric(&self, key: &MetricKey) -> Result<(i64, Metric), TelemetryError> {
+        self.metrics
+            .get(key)
+            .map(|(id, unit)| (*id, Metric::new(key.clone(), *unit)))
+            .ok_or_else(|| TelemetryError::UnknownMetric(key.to_string()))
+    }
+
     pub(crate) fn metric_ids(&self) -> Vec<i64> {
         let mut ids: Vec<i64> = self.metrics.values().map(|(id, _)| *id).collect();
         ids.sort_unstable();

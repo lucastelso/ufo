@@ -5,6 +5,7 @@
 
 mod error;
 mod metric;
+mod query;
 mod ring;
 mod rollup;
 mod store;
@@ -12,6 +13,7 @@ mod time;
 
 pub use error::TelemetryError;
 pub use metric::{Metric, MetricKey, Reading, Sample, Unit};
+pub use query::{Granularity, Point, Series};
 pub use ring::RingBuffer;
 pub use rollup::{PruneReport, Retention, RollupReport};
 pub use store::Store;
