@@ -309,8 +309,19 @@ Metric keys: `cpu.temp`, `gpu.temp`, `cpu.power`, `gpu.power`, `fan.<id>.rpm` an
 ### Errors
 
 `io.github.lucastelso.Ufo1.Error.`{`NotAuthorized`, `SafetyViolation`, `Unsupported`,
-`ObserveOnly`, `Busy`, `NotFound`, `Hardware`, `Contended`}. `SafetyViolation` carries the
-effective allowed range.
+`ObserveOnly`, `Busy`, `NotFound`, `Hardware`, `Contended`, `InvalidArgs`, `Internal`}.
+`SafetyViolation` carries the effective allowed range. `InvalidArgs` covers malformed input
+(unknown granularity, invalid metric key, inverted range, too many points); `Internal` covers
+daemon-side failures such as the telemetry database.
+
+### Wire encoding
+
+The DTOs live in `ufo-core` (`dbus` feature, module `ufo_core::dbus`). Physical values travel as
+plain numbers in fixed units (W, °C, MHz, RPM, %), timestamps as Unix milliseconds (`x`) and
+`Option<T>` as an array of zero or one element (`a…`). `State` holds slow-changing state only
+(profile, power source, turbo, RAPL limits per interface and effective, fan boosts, GPU limits,
+observe-only reasons and conflicting services); fast readings travel in `Sample`. `StateChanged`
+is emitted only when `State` differs from the last one published.
 
 ### Polkit
 
@@ -394,7 +405,11 @@ library is closed-source code running as root (mitigated by the sandbox).
 
 ## 6. Observability
 
-`tracing` with `tracing-journald` when the daemon runs under systemd (`JOURNAL_STREAM`) and
-`tracing-subscriber` (fmt) during development. Relevant events (profiles, experiments,
+`tracing` with `tracing-journald` when stderr is the journal (the `JOURNAL_STREAM` device and
+inode match stderr; the variable alone is inherited by child processes) and
+`tracing-subscriber` (fmt) otherwise. Messages carry their details inline, because `journalctl`
+shows only the message by default. The level comes from `UFOD_LOG` (`EnvFilter` syntax). The
+systemd watchdog is fed only while samples keep arriving, so a stuck hardware thread gets the
+daemon restarted. Relevant events (profiles, experiments,
 watchdog, external overrides, power source) also go to the telemetry `events` table, which the
 CLI and the GUI can query.

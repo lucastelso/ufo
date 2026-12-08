@@ -307,8 +307,20 @@ Chaves de métrica: `cpu.temp`, `gpu.temp`, `cpu.power`, `gpu.power`, `fan.<id>.
 ### Erros
 
 `io.github.lucastelso.Ufo1.Error.`{`NotAuthorized`, `SafetyViolation`, `Unsupported`,
-`ObserveOnly`, `Busy`, `NotFound`, `Hardware`, `Contended`}. `SafetyViolation` traz a faixa
-efetiva permitida.
+`ObserveOnly`, `Busy`, `NotFound`, `Hardware`, `Contended`, `InvalidArgs`, `Internal`}.
+`SafetyViolation` traz a faixa efetiva permitida. `InvalidArgs` cobre entrada malformada
+(granularidade desconhecida, chave de métrica inválida, intervalo invertido, pontos demais);
+`Internal` cobre falhas do lado do daemon, como o banco de telemetria.
+
+### Codificação no barramento
+
+Os DTOs ficam no `ufo-core` (feature `dbus`, módulo `ufo_core::dbus`). Valores físicos trafegam
+como números simples em unidades fixas (W, °C, MHz, RPM, %), timestamps como milissegundos Unix
+(`x`) e `Option<T>` como array de zero ou um elemento (`a…`). O `State` tem só estado de mudança
+lenta (perfil, fonte de energia, turbo, limites RAPL por interface e efetivo, boosts das
+ventoinhas, limites da GPU, motivos do observe-only e serviços concorrentes); as leituras
+rápidas vão no `Sample`. O `StateChanged` só é emitido quando o `State` difere do último
+publicado.
 
 ### Polkit
 
@@ -392,7 +404,11 @@ biblioteca NVML é código fechado executado como root (mitigado pelo sandbox).
 
 ## 6. Observabilidade
 
-`tracing` com `tracing-journald` quando o daemon roda sob o systemd (`JOURNAL_STREAM`) e
-`tracing-subscriber` (fmt) no desenvolvimento. Eventos relevantes (perfis, experimentos,
+`tracing` com `tracing-journald` quando o stderr é o journal (o dispositivo e o inode do
+`JOURNAL_STREAM` batem com o stderr; a variável sozinha é herdada por processos filhos) e
+`tracing-subscriber` (fmt) nos demais casos. As mensagens trazem os detalhes no próprio texto,
+porque o `journalctl` mostra só a mensagem por padrão. O nível vem de `UFOD_LOG` (sintaxe do
+`EnvFilter`). O watchdog do systemd só é alimentado enquanto as amostras continuam chegando, então
+uma thread de hardware travada faz o daemon ser reiniciado. Eventos relevantes (perfis, experimentos,
 watchdog, overrides externos, fonte de energia) também vão para a tabela `events` da
 telemetria, consultável pela CLI e pela GUI.

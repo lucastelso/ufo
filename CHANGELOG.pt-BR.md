@@ -51,5 +51,13 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   watermarks que retrocedem com amostras atrasadas; retenção de 24 h / 30 d / 365 d que nunca
   apaga dados antes do rollup; consultas raw, 1m, 5m, 15m e 1h com limite de pontos; e um log de
   eventos para mudanças de estado discretas. Cerca de 37 MB em regime com 8 métricas.
+- `ufo-core` (feature `dbus`): tipos de wire do D-Bus para estado, capabilities e telemetria.
+- `ufod` (somente leitura, fase 6a): thread de ator de hardware, sampler de 1 Hz alimentando a
+  telemetria e o sinal `Sample`, interfaces `Manager` (`GetState`, `GetCapabilities`,
+  `StateChanged`) e `Telemetry` (`Recent`, `Query`, `Events`, `ListMetrics`) com erros tipados,
+  eventos para mudanças observadas de perfil e fonte de energia, carga do `safety.toml` com
+  falha fechada, detecção de serviços concorrentes via systemd (um `awccd` ativo força
+  observe-only), log no journald e notificações de prontidão e watchdog para o systemd.
+  `--bus session --observe-only` roda sem root.
 - Documentação bilíngue: inglês por padrão, com versão em português (pt-BR) ao lado de cada
   documento.
