@@ -149,7 +149,7 @@ Existem duas interfaces de RAPL ativas ao mesmo tempo:
 | Driver | módulo de kernel aberto 620.73.04 (`/proc/driver/nvidia/version`) |
 | Biblioteca | `/lib64/libnvidia-ml.so.1` |
 | Nós de dispositivo | `/dev/nvidia0`, `/dev/nvidiactl`, `/dev/nvidia-modeset`, `/dev/nvidia-uvm*` (todos `0666`) |
-| Power limit | default 80 W; atual 85 W (Dynamic Boost); faixa reportada [1 W, 95 W] |
+| Power limit | default 80 W; enforced 85 W (Dynamic Boost); limite configurado ("requested") não reportado (`N/A`, `NotSupported` no NVML); faixa reportada [1 W, 95 W] |
 | Temperaturas | alvo 87 °C; slowdown 97 °C; shutdown 100 °C; máxima de operação 105 °C |
 | Clocks máximos | gráfico/SM 2100 MHz; memória 7001 MHz; vídeo 1950 MHz |
 | Application clocks | "Requested functionality has been deprecated" |
@@ -159,6 +159,9 @@ Existem duas interfaces de RAPL ativas ao mesmo tempo:
 Implicações:
 - o piso de 1 W reportado não tem uso prático, então o piso real vem do `safety.toml`;
 - application clocks estão depreciados, então o fallback de controle usa locked clocks;
+- o limite configurado não pode ser lido de volta, então a escrita do power limit é aceita sem
+  verificação e o drift desse knob não é detectável pelo NVML. Os locked clocks continuam sendo
+  o mecanismo determinístico (E4);
 - com RTD3 habilitado, consultas NVML acordariam a dGPU. A HAL checa
   `/sys/bus/pci/devices/<gpu>/power/runtime_status` antes de qualquer chamada.
 
@@ -223,6 +226,14 @@ acima, sem avisos: o handler `alienware-wmi` (6 perfis, atual `performance`), as
 (57 °C), a temperatura da GPU pelo EC (43 °C), RAPL MSR 60/80 W e MMIO 116/116 W (efetivo
 60/80 W), `intel_pstate/no_turbo`, a fonte `Mains` (AC) e a dGPU (`active`). Ler `energy_uj`
 sem root retornou `PermissionDenied`, como esperado.
+
+Em 2026-12-08 o adaptador NVML rodou somente leitura contra a GPU real (mesmo comando, com a
+feature `nvml` padrão). A dGPU estava `active`, então a sessão abriu durante a descoberta:
+`NVML 13.620.73.04 (driver 620.73.04)` em `0000:01:00.0`, "NVIDIA GeForce RTX 3050 6GB Laptop
+GPU", faixa de power limit [1 W, 95 W], padrão 80 W, clock gráfico máximo 2100 MHz e locked
+clocks suportados (Ampere). Leituras em idle: 8,5 W, 49 °C, 210 MHz e limite enforced de 85 W.
+O limite configurado voltou vazio (`NotSupported`), o que bate com o `nvidia-smi -q -d POWER`
+("Requested Power Limit: N/A").
 
 ---
 
@@ -341,6 +352,9 @@ sudo nvidia-smi -lgc 300,1200                         # locked clocks
 sudo nvidia-smi -rgc                                  # restaurar
 sudo systemctl stop nvidia-powerd; sudo nvidia-smi -pl 60; …; sudo systemctl start nvidia-powerd
 ```
+
+Já se sabe (somente leitura, 2026-12-08): o limite configurado não é reportado ("Requested Power
+Limit: N/A"), então verifique primeiro se o `-pl` é aceito.
 
 **Resultado:** _a preencher_ — `-pl` retornou erro? O `enforced.power.limit` mudou? Os locked
 clocks limitaram clock e potência? Algum desses comportamentos muda com o `nvidia-powerd`

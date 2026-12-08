@@ -35,5 +35,13 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   validada somente leitura no Dell G15 5530 real.
 - `ufo-hal` (feature `test-support`): árvore sysfs simulada do Dell G15 5530 e um `MockHal` em
   memória com registro de escritas, falhas injetadas e escritas ignoradas.
+- `ufo-hal` (feature `nvml`, ativa por padrão): adaptador da GPU NVIDIA que carrega
+  `libnvidia-ml.so.1` em runtime, com leituras (potência, temperatura, clock gráfico, power limit
+  configurado e enforced), capabilities e escritas (power limit, locked clocks, reset). Uma guarda
+  checa o estado de energia em runtime do PCI antes de toda chamada ao driver, de modo que uma
+  dGPU suspensa nunca é acordada, e abre a sessão NVML de forma preguiçosa. Validado somente
+  leitura na RTX 3050 Laptop do G15 5530.
+- `ufo-core`: leituras da GPU informam o power limit configurado ao lado do enforced, que
+  divergem com o NVIDIA Dynamic Boost.
 - Documentação bilíngue: inglês por padrão, com versão em português (pt-BR) ao lado de cada
   documento.

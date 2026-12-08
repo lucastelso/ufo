@@ -8,10 +8,14 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+default = ["nvml"]
 # Simulated sysfs trees and the in-memory MockHal, for tests in this and dependent crates.
 test-support = ["dep:tempfile"]
+# NVIDIA GPU adapter; libnvidia-ml.so.1 is loaded at runtime, so the build needs no NVIDIA driver.
+nvml = ["dep:nvml-wrapper"]
 
 [dependencies]
+nvml-wrapper = { version = "0.13", optional = true }
 serde = { version = "1", features = ["derive"] }
 tempfile = { version = "3", optional = true }
 tracing = "0.1"

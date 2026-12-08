@@ -28,5 +28,8 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Clippy (ufo-hal without NVML)
+        run: cargo clippy -p ufo-hal --no-default-features --all-targets -- -D warnings
+
       - name: Test
         run: cargo test --workspace

@@ -139,6 +139,10 @@ pub struct GpuReading {
     pub power: Option<Watts>,
     pub temperature: Option<Celsius>,
     pub graphics_clock: Option<ClockMhz>,
+    /// Limit configured through the management API; this is what drift detection compares.
+    pub power_limit: Option<Watts>,
+    /// Limit the driver actually enforces. With NVIDIA Dynamic Boost it may exceed
+    /// `power_limit` (80 W configured, 85 W enforced on the G15 5530).
     pub enforced_power_limit: Option<Watts>,
 }
 
