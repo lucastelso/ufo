@@ -144,6 +144,7 @@ impl MockState {
                     power: Some(const { Watts::from_milliwatts_const(8_500) }),
                     temperature: Some(const { Celsius::from_millidegrees_const(44_000) }),
                     graphics_clock: Some(const { ClockMhz::new_const(210) }),
+                    power_limit: Some(const { Watts::from_milliwatts_const(80_000) }),
                     enforced_power_limit: Some(const { Watts::from_milliwatts_const(85_000) }),
                 },
                 suspended: false,
@@ -480,6 +481,7 @@ impl GpuControl for MockGpuPort {
                 return Err(ignored(knob, limit, "unchanged"));
             }
             if let Some(gpu) = state.gpu.as_mut() {
+                gpu.reading.power_limit = Some(limit);
                 gpu.reading.enforced_power_limit = Some(limit);
             }
             Ok(())
@@ -632,7 +634,9 @@ mod tests {
         let mut hw = mock.hardware();
         let gpu = hw.gpu.as_mut().unwrap();
         gpu.set_power_limit(w(60.0)).unwrap();
-        assert_eq!(gpu.read().unwrap().enforced_power_limit, Some(w(60.0)));
+        let reading = gpu.read().unwrap();
+        assert_eq!(reading.power_limit, Some(w(60.0)));
+        assert_eq!(reading.enforced_power_limit, Some(w(60.0)));
 
         mock.with_state(|s| s.gpu.as_mut().unwrap().power_limit_supported = false);
         assert!(matches!(
