@@ -1174,6 +1174,7 @@ dependencies = [
  "ufo-hal",
  "ufo-telemetry",
  "zbus",
+ "zbus_polkit",
 ]
 
 [[package]]
@@ -1375,6 +1376,20 @@ dependencies = [
  "quote",
  "syn 3.0.10",
  "zbus_utils",
+]
+
+[[package]]
+name = "zbus_polkit"
+version = "7.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "67f1fbcf40945f15794d65abbf380bf84e9d165fa5b4691f3cadf1726e68b361"
+dependencies = [
+ "bitflags",
+ "serde",
+ "serde_repr",
+ "static_assertions",
+ "zbus",
+ "zcheapstr",
 ]
 
 [[package]]

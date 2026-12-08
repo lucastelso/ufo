@@ -8,12 +8,14 @@
 
 pub mod actor;
 pub mod agents;
+pub mod authz;
 pub mod config;
 pub mod dbus;
 pub mod logging;
 pub mod notify;
 pub mod persist;
 pub mod profiles;
+pub mod ratelimit;
 pub mod sampling;
 pub mod service;
 pub mod status;

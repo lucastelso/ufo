@@ -29,6 +29,7 @@ ufo-core = { workspace = true, features = ["dbus"] }
 ufo-hal.workspace = true
 ufo-telemetry.workspace = true
 zbus = { version = "6", default-features = false, features = ["tokio", "service", "proxy", "p2p"] }
+zbus_polkit = { version = "7", default-features = false, features = ["tokio"] }
 
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false }
