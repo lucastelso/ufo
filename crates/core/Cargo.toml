@@ -10,6 +10,8 @@ publish.workspace = true
 [features]
 # Wire types of the D-Bus API, shared by the daemon, the CLI and the GUI.
 dbus = ["dep:zbus"]
+# Client proxies for the daemon's interfaces, shared by the CLI and the GUI.
+dbus-client = ["dbus", "zbus/proxy"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

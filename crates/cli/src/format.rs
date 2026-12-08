@@ -4,9 +4,10 @@ use std::fmt::Write as _;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use ufo_core::dbus::client::{daemon_error, is_daemon_missing};
 use ufo_core::dbus::{
-    CapabilitiesDto, ERROR_PREFIX, EventDto, LimitsDto, ProfileDto, ProfileSpecDto, RaplLimitsDto,
-    SampleDto, SeriesDto, StateDto,
+    CapabilitiesDto, EventDto, LimitsDto, ProfileDto, ProfileSpecDto, RaplLimitsDto, SampleDto,
+    SeriesDto, StateDto,
 };
 
 pub fn watts(value: f64) -> String {
@@ -451,34 +452,23 @@ pub fn error(error: &anyhow::Error) -> String {
         let Some(dbus) = cause.downcast_ref::<zbus::Error>() else {
             continue;
         };
-        match dbus {
-            zbus::Error::MethodError(name, message, _) => {
-                let kind = name
-                    .as_str()
-                    .strip_prefix(ERROR_PREFIX)
-                    .map(|k| k.trim_start_matches('.'))
-                    .unwrap_or(name.as_str());
-                let hint = match kind {
-                    "NotAuthorized" => " (polkit did not grant the action)",
-                    "ObserveOnly" => " (see `ufoctl doctor`)",
-                    _ => "",
-                };
-                return format!(
-                    "{kind}: {}{hint}",
-                    message.as_deref().unwrap_or("no details")
-                );
-            }
-            zbus::Error::FDO(fdo)
-                if matches!(
-                    **fdo,
-                    zbus::fdo::Error::ServiceUnknown(_) | zbus::fdo::Error::NameHasNoOwner(_)
-                ) =>
-            {
-                return "ufod is not running (start it with `systemctl start ufod`, or see \
-                        `ufoctl doctor`)"
-                    .to_owned();
-            }
-            _ => {}
+        if let Some((kind, message)) = daemon_error(dbus) {
+            let hint = match kind.as_str() {
+                "NotAuthorized" => " (polkit did not grant the action)",
+                "ObserveOnly" => " (see `ufoctl doctor`)",
+                _ => "",
+            };
+            let message = if message.is_empty() {
+                "no details".to_owned()
+            } else {
+                message
+            };
+            return format!("{kind}: {message}{hint}");
+        }
+        if is_daemon_missing(dbus) {
+            return "ufod is not running (start it with `systemctl start ufod`, or see \
+                    `ufoctl doctor`)"
+                .to_owned();
         }
     }
     format!("{error:#}")

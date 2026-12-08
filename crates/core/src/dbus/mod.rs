@@ -17,6 +17,9 @@ use crate::profile::{Profile, ProfileSpec, ProfileStatus};
 use crate::thermal::{FanBoostSetting, FanId, FanInfo, ThermalProfile};
 use crate::units::{ClockMhz, FanBoost, Watts};
 
+#[cfg(feature = "dbus-client")]
+pub mod client;
+
 pub const BUS_NAME: &str = "io.github.lucastelso.Ufo1";
 pub const OBJECT_PATH: &str = "/io/github/lucastelso/Ufo1";
 pub const MANAGER_INTERFACE: &str = "io.github.lucastelso.Ufo1.Manager";
