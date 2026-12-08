@@ -7,11 +7,24 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lib]
+name = "ufo_daemon"
+path = "src/lib.rs"
+
 [[bin]]
 name = "ufod"
 path = "src/main.rs"
 
 [dependencies]
+anyhow = "1"
+tokio = { version = "1", features = ["rt", "macros", "time", "signal", "sync", "net"] }
+tracing = "0.1"
+ufo-core = { workspace = true, features = ["dbus"] }
+ufo-hal.workspace = true
+zbus = { version = "6", default-features = false, features = ["tokio", "service", "proxy", "p2p"] }
+
+[dev-dependencies]
+ufo-hal = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true
