@@ -59,5 +59,13 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   falha fechada, detecção de serviços concorrentes via systemd (um `awccd` ativo força
   observe-only), log no journald e notificações de prontidão e watchdog para o systemd.
   `--bus session --observe-only` roda sem root.
+- `ufod` (controle, fase 6b): perfis (perfis de firmware built-in e perfis do usuário com o ciclo
+  `Draft → Confirmed → BootValidated`), transação ordenada de aplicação com rollback,
+  experimentos com dead-man's switch persistido (prazo, revert, watchdog, suspensão, parada e
+  recuperação de crash), watchdog térmico com retorno ao `balanced`, reconciliação de mudanças
+  externas com detecção de contenção, teto de potência do firmware aprendido por versão de BIOS,
+  restauração no boot protegida por sentinela, alternância de G-Mode, autorização polkit
+  verificada antes da trava de controle e rate limit nas chamadas que alteram estado.
+- `ufo-hal`: o relatório de descoberta inclui o modelo da máquina e a versão da BIOS.
 - Documentação bilíngue: inglês por padrão, com versão em português (pt-BR) ao lado de cada
   documento.

@@ -46,7 +46,9 @@ de testes (lint do workspace).
 | `/etc/ufo/safety.toml` | root, 0644 | limites duros; editável só como root, nunca via D-Bus |
 | `/var/lib/ufo/telemetry.db` | root, 0600 | séries temporais (SQLite WAL) |
 | `/var/lib/ufo/profiles/*.toml` | root, 0600 | perfis do usuário e seus estados |
-| `/var/lib/ufo/firmware-ceiling.toml` | root, 0600 | teto de potência aprendido do firmware, por versão de BIOS |
+| `/var/lib/ufo/firmware-ceiling.json` | root, 0600 | teto de potência aprendido do firmware, por versão de BIOS |
+| `/var/lib/ufo/baseline.json` | root, 0600 | valores do firmware capturados antes da primeira escrita do ufo no boot, + `boot_id` |
+| `/var/lib/ufo/last-profile.json` | root, 0600 | último perfil aplicado, candidato à restauração no boot |
 | `/var/lib/ufo/experiment.json` | root, 0600 | snapshot do experimento em andamento + `boot_id` |
 | `/var/lib/ufo/boot-sentinel.json` | root, 0600 | sentinela da restauração no boot |
 | `/usr/lib/systemd/system/ufod.service` | — | unit endurecida |
@@ -216,6 +218,11 @@ Todas aceitas em 2026-12-06.
   - Antes de restaurar no boot, o daemon grava uma sentinela com o `boot_id` e a remove depois de
     alguns minutos estáveis. Se encontrar sentinela de um boot anterior, não restaura e registra o
     evento.
+  - Ao trocar de configuração, os knobs que a anterior mudava e a nova não define voltam ao
+    baseline do firmware (capturado antes da primeira escrita do ufo no boot), em melhor
+    esforço.
+  - Depois de um boot que morreu antes de a sentinela ser removida, o último perfil é esquecido,
+    para que os boots seguintes também não o tentem.
 - **Consequências:** um perfil instável nunca entra em loop de boot.
 
 ### ADR-011 — Experimentos resistentes a falhas
@@ -226,8 +233,13 @@ Todas aceitas em 2026-12-06.
   - Timeout padrão de 30 s; sem confirmação, rollback.
   - Daemon reiniciado no mesmo boot: rollback. Novo boot: descarta o snapshot (o firmware já
     voltou ao padrão) e registra.
-  - `PrepareForSleep(true)` do logind com experimento ativo: rollback antes de suspender. Após o
-    resume, os perfis confirmados são reaplicados.
+  - `PrepareForSleep(true)` do logind com experimento ativo: rollback antes de suspender, com um
+    delay inhibitor mantendo a máquina acordada. Após o resume, os perfis confirmados são
+    reaplicados. Parar o daemon também faz rollback.
+  - Restaurar valores que o próprio ufo mudou (rollback, watchdog, suspensão, parada,
+    recuperação de crash) é sempre permitido; o modo observe-only só recusa mudanças novas.
+  - Um rollback que não consegue restaurar todos os knobs mantém o snapshot para recuperação, e
+    novos experimentos são recusados até um `RestoreFirmwareDefaults` bem-sucedido.
 - **Consequências:** nenhum valor experimental sobrevive a crash, reinício ou suspensão sem
   confirmação explícita.
 
@@ -277,19 +289,33 @@ Todas aceitas em 2026-12-06.
 |---|---|---|
 | `GetState() → State` | método | livre |
 | `GetCapabilities() → Capabilities` | método | livre |
+| `GetLimits() → Limits` | método | livre |
 | `ListProfiles() → a(Profile)` | método | livre |
 | `ApplyProfile(name: s)` | método | `…ufo.apply-profile` |
 | `ToggleGMode()` | método | `…ufo.apply-profile` |
 | `RestoreFirmwareDefaults()` | método | `…ufo.apply-profile` |
 | `StartExperiment(spec: ProfileSpec, timeout_s: u) → id: s` | método | `…ufo.experiment` |
+| `TryProfile(name: s, timeout_s: u) → id: s` | método | `…ufo.experiment` |
 | `ConfirmExperiment(id: s)` | método | quem iniciou o experimento ou `…ufo.experiment` |
 | `RevertExperiment(id: s)` | método | livre (reverter é sempre seguro) |
-| `SaveProfile(profile: Profile)` / `DeleteProfile(name: s)` | método | `…ufo.manage-profiles` |
+| `SaveProfile(name: s, spec: ProfileSpec)` / `DeleteProfile(name: s)` | método | `…ufo.manage-profiles` |
 | `SetBootValidated(name: s, value: b)` | método | `…ufo.manage-profiles` |
 | `StateChanged(State)` | sinal | — |
-| `ExperimentStarted(id: s, deadline_unix: x)` / `ExperimentEnded(id: s, outcome: s, reason: s)` | sinal | — |
+| `ExperimentStarted(id: s, deadline_ms: x)` / `ExperimentEnded(id: s, outcome: s, reason: s)` | sinal | — |
 | `WatchdogTripped(sensor: s, temp_mc: i, sustained_s: u)` | sinal | — |
 | `ExternalOverride(knob: s, expected: s, observed: s, agent: s)` | sinal | — |
+
+- `timeout_s = 0` usa o padrão da política. `ExperimentEnded.outcome` é `confirmed` ou
+  `rolled_back`, com o motivo (`timeout`, `user_revert`, `watchdog`, `suspend`, `shutdown`, …).
+  `WatchdogTripped.temp_mc` vale -1 quando um sensor parou de responder.
+- Um perfil em rascunho não pode ser aplicado: o `TryProfile` o executa como experimento, e
+  confirmá-lo marca o perfil como `Confirmed`. Perfis de firmware built-in sempre se aplicam
+  direto.
+- `Limits` traz as faixas efetivas (faixa de PL1 e máximo de PL2 da CPU, faixa de potência da
+  GPU, piso e máximo de clock, boost mínimo das ventoinhas, timeouts de experimento) ou o motivo
+  de os limites da CPU estarem indisponíveis.
+- A autorização é verificada antes de pegar a trava de controle, porque o polkit pode esperar uma
+  senha enquanto o watchdog continua rodando.
 
 ### `io.github.lucastelso.Ufo1.Telemetry`
 
