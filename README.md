@@ -30,7 +30,34 @@ Linux.
 | `crates/cli` | `ufoctl`: command-line client |
 | `docs/` | Hardware discovery, AWCC parity and architecture |
 
+## Usage
+
+`ufoctl` runs as your user; ufod asks polkit when a change needs authorization.
+
+```sh
+ufoctl status                      # settings, readings, why changes may be refused
+ufoctl caps                        # hardware and the ranges a request must fit
+ufoctl doctor                      # common problems: AWCC, tuned, missing modules…
+ufoctl gmode toggle
+ufoctl experiment start --pl1 35 --pl2 45 --timeout 60   # rolls back unless you keep it
+ufoctl profile save cool --pl1 35 --pl2 45
+ufoctl profile try cool            # confirming it marks the profile confirmed
+ufoctl profile boot-validate cool  # restore it at boot
+ufoctl telemetry tail
+ufoctl telemetry query cpu.temp gpu.temp --since 6h --granularity 15m
+ufoctl events --since 2h
+```
+
+Every command accepts `--json`.
+
 ## Development
+
+Run the daemon without root, read-only, on the session bus:
+
+```sh
+cargo run -p ufo-daemon -- --bus session --observe-only --state-dir /tmp/ufo-state
+cargo run -p ufo-cli -- --session status
+```
 
 Mandatory quality gate before every commit:
 

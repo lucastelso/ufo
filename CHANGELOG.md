@@ -66,5 +66,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   boot restore behind a sentinel, G-Mode toggle, polkit authorization checked before the
   control lock and a rate limit on mutating calls.
 - `ufo-hal`: the discovery report includes the machine model and the BIOS version.
+- `ufoctl`: `status`, `caps`, `gmode toggle`, `events`, `restore-defaults`,
+  `profile list|show|apply|save|try|delete|boot-validate`, `experiment start|confirm|revert`,
+  `telemetry tail|query|metrics` and `doctor`, all with `--json`. On a terminal, experiments
+  ask whether to keep the settings before the deadline. `doctor` reports the daemon state,
+  kernel modules, platform-profile handlers, the tuned CPU frequency floor, NVML and
+  conflicting services. It refuses to run as root.
 - Bilingual documentation: English by default, with a Portuguese (pt-BR) version alongside
   each document.

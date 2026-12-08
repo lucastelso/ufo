@@ -67,5 +67,11 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   restauração no boot protegida por sentinela, alternância de G-Mode, autorização polkit
   verificada antes da trava de controle e rate limit nas chamadas que alteram estado.
 - `ufo-hal`: o relatório de descoberta inclui o modelo da máquina e a versão da BIOS.
+- `ufoctl`: `status`, `caps`, `gmode toggle`, `events`, `restore-defaults`,
+  `profile list|show|apply|save|try|delete|boot-validate`, `experiment start|confirm|revert`,
+  `telemetry tail|query|metrics` e `doctor`, todos com `--json`. No terminal, os experimentos
+  perguntam se as configurações devem ser mantidas antes do prazo. O `doctor` mostra o estado do
+  daemon, os módulos do kernel, os handlers de platform profile, o piso de frequência da CPU
+  imposto pelo tuned, a NVML e os serviços concorrentes. Recusa rodar como root.
 - Documentação bilíngue: inglês por padrão, com versão em português (pt-BR) ao lado de cada
   documento.

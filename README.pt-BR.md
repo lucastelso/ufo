@@ -30,7 +30,34 @@ Dell G-Series / Alienware no Linux.
 | `crates/cli` | `ufoctl`: cliente de linha de comando |
 | `docs/` | Descoberta de hardware, paridade com o AWCC e arquitetura |
 
+## Uso
+
+O `ufoctl` roda como seu usuário; o ufod consulta o polkit quando uma mudança exige autorização.
+
+```sh
+ufoctl status                      # configurações, leituras e por que mudanças podem ser recusadas
+ufoctl caps                        # hardware e as faixas que um pedido precisa respeitar
+ufoctl doctor                      # problemas comuns: AWCC, tuned, módulos faltando…
+ufoctl gmode toggle
+ufoctl experiment start --pl1 35 --pl2 45 --timeout 60   # volta atrás se você não confirmar
+ufoctl profile save frio --pl1 35 --pl2 45
+ufoctl profile try frio            # confirmar marca o perfil como confirmado
+ufoctl profile boot-validate frio  # restaurar no boot
+ufoctl telemetry tail
+ufoctl telemetry query cpu.temp gpu.temp --since 6h --granularity 15m
+ufoctl events --since 2h
+```
+
+Todo comando aceita `--json`.
+
 ## Desenvolvimento
+
+Para rodar o daemon sem root, somente leitura, no barramento de sessão:
+
+```sh
+cargo run -p ufo-daemon -- --bus session --observe-only --state-dir /tmp/ufo-state
+cargo run -p ufo-cli -- --session status
+```
 
 Portão de qualidade obrigatório antes de cada commit:
 
