@@ -1144,6 +1144,7 @@ dependencies = [
  "clap",
  "futures-util",
  "sd-notify",
+ "serde",
  "tempfile",
  "tokio",
  "tracing",

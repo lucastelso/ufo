@@ -15,5 +15,6 @@ pub mod notify;
 pub mod sampling;
 pub mod service;
 pub mod status;
+pub mod transaction;
 
 pub use service::{Daemon, DaemonConfig};
