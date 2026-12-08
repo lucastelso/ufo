@@ -82,10 +82,10 @@ impl<O: GpuDriverOpener> GuardedGpu<O> {
         let driver = self.opener.open(&self.device)?;
         let capabilities = driver.capabilities()?;
         tracing::info!(
-            gpu = %self.device.address,
-            driver = %driver.describe(),
-            name = %capabilities.name,
-            "GPU driver session opened"
+            "GPU {} session opened: {}, {}",
+            self.device.address,
+            capabilities.name,
+            driver.describe()
         );
         Ok(self.session.get_or_init(|| Session {
             driver,
@@ -152,7 +152,7 @@ impl<O: GpuDriverOpener> GpuControl for GuardedGpu<O> {
             // ("Requested Power Limit: N/A"). Failing here would hide a write that may have
             // taken effect, so it is accepted unverified, like locked clocks.
             Err(HalError::NotSupported(reason)) => {
-                tracing::warn!(%limit, %reason, "GPU power limit set but cannot be read back");
+                tracing::warn!("GPU power limit {limit} set but cannot be read back: {reason}");
                 Ok(())
             }
             Err(error) => Err(error),

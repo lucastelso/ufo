@@ -106,7 +106,7 @@ pub fn discover(root: &SysfsRoot) -> Discovery {
     report.display_devices = pci::display_devices(root);
 
     for warning in &report.warnings {
-        tracing::warn!(%warning, "hardware discovery");
+        tracing::warn!("hardware discovery: {warning}");
     }
     Discovery { hardware, report }
 }
@@ -154,7 +154,7 @@ impl Discovery {
                     "GPU {address} found but {driver_name} is unusable ({error}); GPU control \
                      and GPU power readings are disabled"
                 );
-                tracing::warn!(%warning, "hardware discovery");
+                tracing::warn!("hardware discovery: {warning}");
                 self.report.warnings.push(warning);
             }
         }

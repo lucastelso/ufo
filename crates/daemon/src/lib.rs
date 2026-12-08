@@ -1,0 +1,19 @@
+//! `ufod`: the privileged ufo daemon.
+//!
+//! A hardware actor owns the HAL ports, a 1 Hz sampler feeds telemetry and the `Sample`
+//! signal, and the `io.github.lucastelso.Ufo1` D-Bus interfaces expose state, capabilities and
+//! telemetry. The library form lets integration tests run the whole service against the mock
+//! HAL over a peer-to-peer D-Bus connection.
+#![forbid(unsafe_code)]
+
+pub mod actor;
+pub mod agents;
+pub mod config;
+pub mod dbus;
+pub mod logging;
+pub mod notify;
+pub mod sampling;
+pub mod service;
+pub mod status;
+
+pub use service::{Daemon, DaemonConfig};

@@ -7,6 +7,8 @@
 
 pub mod boot;
 pub mod capabilities;
+#[cfg(feature = "dbus")]
+pub mod dbus;
 pub mod experiment;
 pub mod gpu;
 pub mod hal;
