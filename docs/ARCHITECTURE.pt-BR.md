@@ -137,7 +137,17 @@ Todas aceitas em 2026-12-06.
     não tiver efeito (por exemplo, com `nvidia-powerd`), o fallback são locked clocks
     (`set_gpu_locked_clocks`).
   - Antes de qualquer chamada NVML, checar `power/runtime_status` da dGPU no PCI. Se estiver
-    `suspended`, não chamar e usar a temperatura do EC (`alienware_wmi/temp2`).
+    `suspended`, não chamar e usar a temperatura do EC (`alienware_wmi/temp2`). Se o estado não
+    puder ser lido, falhar fechado: nenhuma chamada NVML.
+  - A sessão NVML abre de forma preguiçosa, só com a GPU acordada. Até lá, a porta informa como
+    capabilities apenas a identidade PCI. O `discover()` continua sem tocar em driver; o daemon
+    anexa a porta da GPU explicitamente com `Discovery::attach_nvml_gpu`.
+  - Escritas de power limit são verificadas lendo o limite configurado. Quando o driver não
+    consegue informá-lo (a RTX 3050 Laptop responde `N/A`), a escrita é aceita sem verificação e
+    registrada no log, como acontece com os locked clocks, que não têm getter no NVML.
+  - **Questão em aberto:** se uma sessão NVML aberta impede uma dGPU com RTD3 de suspender. O RTD3
+    está desabilitado na máquina de desenvolvimento, então isso exige outra máquina; se impedir,
+    a mitigação é fechar a sessão enquanto a GPU estiver ociosa.
 - **Consequências:** o controle de GPU continua determinístico em notebooks com Dynamic Boost, e
   a telemetria nunca impede a dGPU de dormir.
 
