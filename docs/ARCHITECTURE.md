@@ -178,15 +178,24 @@ All accepted on 2026-12-06.
   - **Schema:** `metrics(id, key, unit)` plus narrow `WITHOUT ROWID` tables keyed by
     `(metric_id, ts)`: `samples_raw` (value), `samples_1m` and `samples_1h` (`avg`, `min`,
     `max`, `count`).
-  - **Writes:** batched every 10 s.
+  - **Writes:** batched every 10 s. A failed write keeps the backlog for the next flush; the
+    backlog is capped at 10 minutes, after which the oldest unsaved samples are dropped.
   - **Rollups:** idempotent, with a watermark in `rollup_state`; the average is weighted by
-    count.
-  - **Retention:** 24 h / 30 d / 365 d.
+    count. Buckets are recomputed from their source and replaced. A sample older than the
+    watermark rewinds it, and so does a wall clock that moved backwards, so late data is
+    re-aggregated. Maintenance always flushes before rolling up.
+  - **Retention:** 24 h / 30 d / 365 d, and 365 d for events. Raw samples and minutes are never
+    deleted before they have been rolled up.
   - **Discrete state** (profile, power source, experiments, watchdog, external overrides): an
-    `events` table.
+    `events` table, written immediately rather than batched.
   - **Queries:** raw, 1m, 5m, 15m (aggregated from `samples_1m`) and 1h, with a point cap.
-- **Consequences:** about 35 MB in steady state, negligible SSD wear, and dynamic metrics (a
-  variable number of fans) without schema changes.
+    Exceeding the cap is an error asking for a coarser granularity, never a silent truncation.
+    The bucket containing the start of the range is returned whole.
+  - **File:** created with mode 0600; the `-wal` and `-shm` files inherit it.
+- **Consequences:** 36.9 MB measured in steady state with 8 metrics (24 h raw, 30 d of
+  minutes, 365 d of hours), negligible SSD wear, and dynamic metrics (a variable number of fans)
+  without schema changes. A 10-second flush (80 values) takes about 0.1 ms, and the
+  incremental per-minute rollup and the prune about 0.2 ms each.
 
 ### ADR-009 — Typed D-Bus API
 
