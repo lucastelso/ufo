@@ -10,6 +10,8 @@ pub mod sysfs;
 
 #[cfg(any(test, feature = "nvml"))]
 mod gpu;
+#[cfg(feature = "nvml")]
+mod nvml;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixtures;

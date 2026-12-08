@@ -12,6 +12,9 @@ use crate::sysfs::rapl::{self, RaplZone, SysfsRapl};
 use crate::sysfs::turbo::SysfsTurbo;
 use ufo_core::hal::ThermalProfileControl;
 
+#[cfg(any(test, feature = "nvml"))]
+use crate::gpu::{GpuDriverOpener, GuardedGpu};
+
 /// What was found, for diagnostics (`ufoctl doctor`) and logs.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct DiscoveryReport {
@@ -25,6 +28,7 @@ pub struct DiscoveryReport {
     pub turbo_control: Option<String>,
     pub power_source: bool,
     pub display_devices: Vec<PciDisplayDevice>,
+    pub gpu_control: Option<String>,
     pub warnings: Vec<String>,
 }
 
@@ -35,8 +39,9 @@ pub struct Discovery {
 }
 
 /// Discovers sysfs-backed ports. Never fails: a missing capability is a missing port, and
-/// anything surprising is recorded in the report warnings. The GPU port is provided by the
-/// NVML adapter, not here.
+/// anything surprising is recorded in the report warnings. The GPU port needs the vendor
+/// driver and is attached separately (see `Discovery::attach_nvml_gpu`), which keeps this
+/// function free of driver side effects.
 pub fn discover(root: &SysfsRoot) -> Discovery {
     let mut report = DiscoveryReport::default();
     let mut hardware = Hardware::default();
@@ -106,11 +111,66 @@ pub fn discover(root: &SysfsRoot) -> Discovery {
     Discovery { hardware, report }
 }
 
+impl Discovery {
+    /// Attaches the NVML-backed GPU port for the first NVIDIA display controller. The NVML
+    /// session opens now only if the GPU is awake; a runtime-suspended GPU is left asleep and
+    /// the session opens on first use after it wakes. Without a usable NVML, the GPU port is
+    /// absent and the reason is recorded as a warning.
+    #[cfg(feature = "nvml")]
+    pub fn attach_nvml_gpu(&mut self) {
+        self.attach_gpu(
+            crate::sysfs::pci::NVIDIA_VENDOR_ID,
+            crate::nvml::NvmlOpener,
+            "NVML",
+        );
+    }
+
+    #[cfg(any(test, feature = "nvml"))]
+    fn attach_gpu<O>(&mut self, vendor: u16, opener: O, driver_name: &str)
+    where
+        O: GpuDriverOpener + 'static,
+    {
+        let Some(device) = self
+            .report
+            .display_devices
+            .iter()
+            .find(|d| d.vendor == vendor)
+            .cloned()
+        else {
+            return;
+        };
+        let gpu = GuardedGpu::new(device, opener);
+        let address = gpu.address().to_owned();
+        match gpu.open_if_awake() {
+            Ok(opened) => {
+                self.report.gpu_control = Some(match opened {
+                    Some(driver) => format!("{driver} on {address}"),
+                    None => format!("{driver_name} on {address} (deferred: runtime-suspended)"),
+                });
+                self.hardware.gpu = Some(Box::new(gpu));
+            }
+            Err(error) => {
+                let warning = format!(
+                    "GPU {address} found but {driver_name} is unusable ({error}); GPU control \
+                     and GPU power readings are disabled"
+                );
+                tracing::warn!(%warning, "hardware discovery");
+                self.report.warnings.push(warning);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::fixtures::{G15HwmonIndices, SysfsFixture};
+    use crate::gpu::fake::Fake;
+    use crate::sysfs::pci::NVIDIA_VENDOR_ID;
+    use ufo_core::hal::HalError;
     use ufo_core::thermal::ThermalProfile;
+
+    const GPU_RUNTIME_STATUS: &str = "bus/pci/devices/0000:01:00.0/power/runtime_status";
 
     #[test]
     fn discovers_every_g15_capability() {
@@ -200,12 +260,72 @@ mod tests {
         );
     }
 
+    #[test]
+    fn gpu_port_is_attached_when_the_driver_opens() {
+        let fixture = SysfsFixture::g15_5530().unwrap();
+        let mut discovery = discover(&fixture.root());
+        let fake = Fake::default();
+        discovery.attach_gpu(NVIDIA_VENDOR_ID, fake.clone(), "fake");
+        assert_eq!(
+            discovery.report.gpu_control.as_deref(),
+            Some("fake 1.0 on 0000:01:00.0")
+        );
+        assert_eq!(fake.state().opens, 1);
+        let caps = discovery.hardware.capabilities().gpu.unwrap();
+        assert_eq!(caps.name, "Fake GPU");
+    }
+
+    #[test]
+    fn suspended_gpu_gets_a_deferred_port() {
+        let fixture = SysfsFixture::g15_5530().unwrap();
+        fixture.write(GPU_RUNTIME_STATUS, "suspended").unwrap();
+        let mut discovery = discover(&fixture.root());
+        let fake = Fake::default();
+        discovery.attach_gpu(NVIDIA_VENDOR_ID, fake.clone(), "fake");
+        assert_eq!(
+            discovery.report.gpu_control.as_deref(),
+            Some("fake on 0000:01:00.0 (deferred: runtime-suspended)")
+        );
+        assert!(discovery.hardware.gpu.is_some());
+        assert_eq!(fake.state().opens, 0);
+    }
+
+    #[test]
+    fn unusable_driver_leaves_no_gpu_port() {
+        let fixture = SysfsFixture::g15_5530().unwrap();
+        let mut discovery = discover(&fixture.root());
+        let fake = Fake::default();
+        fake.state().open_error = Some(HalError::NotFound("libnvidia-ml.so.1".to_owned()));
+        discovery.attach_gpu(NVIDIA_VENDOR_ID, fake, "fake");
+        assert!(discovery.hardware.gpu.is_none());
+        assert!(discovery.report.gpu_control.is_none());
+        assert!(
+            discovery.report.warnings[0].contains("libnvidia-ml.so.1"),
+            "{:?}",
+            discovery.report.warnings
+        );
+    }
+
+    #[test]
+    fn no_matching_display_controller_means_no_gpu_port() {
+        let fixture = SysfsFixture::g15_5530().unwrap();
+        let mut discovery = discover(&fixture.root());
+        let fake = Fake::default();
+        discovery.attach_gpu(0x1002, fake.clone(), "fake");
+        assert!(discovery.hardware.gpu.is_none());
+        assert!(discovery.report.warnings.is_empty());
+        assert_eq!(fake.state().opens, 0);
+    }
+
     /// Reads (never writes) the sysfs of the machine running the tests. Run with
     /// `cargo test -p ufo-hal -- --ignored --nocapture`.
     #[test]
     #[ignore = "reads the real /sys of the machine running the tests"]
     fn discovers_the_running_machine() {
-        let discovery = discover(&SysfsRoot::default());
+        #[cfg_attr(not(feature = "nvml"), allow(unused_mut))]
+        let mut discovery = discover(&SysfsRoot::default());
+        #[cfg(feature = "nvml")]
+        discovery.attach_nvml_gpu();
         println!("{:#?}", discovery.report);
         let hw = &discovery.hardware;
         println!("{:#?}", hw.capabilities());
@@ -236,6 +356,10 @@ mod tests {
         }
         if let Some(source) = &hw.power_source {
             println!("power source: {:?}", source.power_source());
+        }
+        if let Some(gpu) = &hw.gpu {
+            println!("gpu suspended: {:?}", gpu.is_runtime_suspended());
+            println!("gpu {:?}", gpu.read());
         }
         for device in &discovery.report.display_devices {
             println!(

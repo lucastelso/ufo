@@ -162,32 +162,30 @@ impl<O: GpuDriverOpener> GpuControl for GuardedGpu<O> {
     }
 }
 
+/// Scriptable driver for tests of the guard and of discovery.
 #[cfg(test)]
-mod tests {
-    use std::sync::{Arc, Mutex};
+pub(crate) mod fake {
+    use std::sync::{Arc, Mutex, MutexGuard};
 
     use super::*;
-    use crate::fixtures::SysfsFixture;
-    use crate::sysfs::pci::{self, NVIDIA_VENDOR_ID};
     use ufo_core::units::ClockMhz;
 
-    const RUNTIME_STATUS: &str = "bus/pci/devices/0000:01:00.0/power/runtime_status";
-
     #[derive(Debug, Default)]
-    struct FakeState {
-        opens: u32,
-        open_error: Option<HalError>,
-        driver_calls: Vec<&'static str>,
-        power_limit: Option<Watts>,
-        ignore_power_limit: bool,
-        locked_clocks: Option<GpuClockRange>,
+    pub(crate) struct FakeState {
+        pub opens: u32,
+        pub open_error: Option<HalError>,
+        pub driver_calls: Vec<&'static str>,
+        pub power_limit: Option<Watts>,
+        pub ignore_power_limit: bool,
+        pub power_limit_unreadable: bool,
+        pub locked_clocks: Option<GpuClockRange>,
     }
 
     #[derive(Debug, Clone, Default)]
-    struct Fake(Arc<Mutex<FakeState>>);
+    pub(crate) struct Fake(Arc<Mutex<FakeState>>);
 
     impl Fake {
-        fn state(&self) -> std::sync::MutexGuard<'_, FakeState> {
+        pub(crate) fn state(&self) -> MutexGuard<'_, FakeState> {
             self.0.lock().unwrap()
         }
     }
@@ -215,7 +213,7 @@ mod tests {
             Ok(GpuCapabilities {
                 name: "Fake GPU".to_owned(),
                 power_limit_range: None,
-                default_power_limit: Some(w(80)),
+                default_power_limit: Some(Watts::from_milliwatts(80_000).unwrap()),
                 max_graphics_clock: Some(ClockMhz::new(2100).unwrap()),
                 supports_locked_clocks: true,
             })
@@ -225,7 +223,7 @@ mod tests {
             let mut state = self.state();
             state.driver_calls.push("read");
             Ok(GpuReading {
-                power_limit: state.power_limit,
+                power_limit: state.power_limit.filter(|_| !state.power_limit_unreadable),
                 ..GpuReading::default()
             })
         }
@@ -235,6 +233,7 @@ mod tests {
             state.driver_calls.push("power_limit");
             state
                 .power_limit
+                .filter(|_| !state.power_limit_unreadable)
                 .ok_or_else(|| HalError::NotSupported("fake power limit".to_owned()))
         }
 
@@ -261,6 +260,17 @@ mod tests {
             Ok(())
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fake::Fake;
+    use super::*;
+    use crate::fixtures::SysfsFixture;
+    use crate::sysfs::pci::{self, NVIDIA_VENDOR_ID};
+    use ufo_core::units::ClockMhz;
+
+    const RUNTIME_STATUS: &str = "bus/pci/devices/0000:01:00.0/power/runtime_status";
 
     fn w(watts: u32) -> Watts {
         Watts::from_milliwatts(watts * 1000).unwrap()
