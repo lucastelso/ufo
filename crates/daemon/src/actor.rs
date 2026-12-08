@@ -11,11 +11,16 @@ use ufo_core::capabilities::Capabilities;
 use ufo_core::gpu::GpuReading;
 use ufo_core::hal::{HalError, Hardware};
 use ufo_core::power::{CpuPowerState, EnergyReading, PowerSource, average_power};
+use ufo_core::profile::ProfileSpec;
 use ufo_core::thermal::{FanId, FanInfo, ThermalProfile};
 use ufo_core::units::{Celsius, FanBoost, Percent, Rpm, Watts};
 
+use crate::transaction::{self, ApplyError, GpuSupport, KnobSnapshot, StepFailure};
+
 /// A command that takes longer than this means the hardware or a driver is stuck.
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
+/// Applying includes the settle delay and several verified writes.
+const APPLY_TIMEOUT: Duration = Duration::from_secs(30);
 const QUEUE_DEPTH: usize = 16;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -54,6 +59,22 @@ pub struct HardwareSnapshot {
 enum Command {
     Snapshot(oneshot::Sender<HardwareSnapshot>),
     Capabilities(oneshot::Sender<Capabilities>),
+    Capture {
+        touched: ProfileSpec,
+        reply: oneshot::Sender<KnobSnapshot>,
+    },
+    CaptureAll(oneshot::Sender<KnobSnapshot>),
+    Apply {
+        spec: ProfileSpec,
+        rollback_to: KnobSnapshot,
+        settle: Duration,
+        reply: oneshot::Sender<Result<Vec<String>, ApplyError>>,
+    },
+    Restore {
+        snapshot: KnobSnapshot,
+        settle: Duration,
+        reply: oneshot::Sender<Vec<StepFailure>>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -81,8 +102,57 @@ impl HardwareHandle {
         self.request(Command::Capabilities).await
     }
 
+    /// Current knob values, plus the GPU knobs `touched` changes.
+    pub async fn capture(&self, touched: ProfileSpec) -> anyhow::Result<KnobSnapshot> {
+        self.request(|reply| Command::Capture { touched, reply })
+            .await
+    }
+
+    /// Every knob, as the firmware baseline.
+    pub async fn capture_all(&self) -> anyhow::Result<KnobSnapshot> {
+        self.request(Command::CaptureAll).await
+    }
+
+    /// Applies `spec` in transaction order, restoring `rollback_to` on failure.
+    pub async fn apply(
+        &self,
+        spec: ProfileSpec,
+        rollback_to: KnobSnapshot,
+        settle: Duration,
+    ) -> anyhow::Result<Result<Vec<String>, ApplyError>> {
+        self.request_within(APPLY_TIMEOUT, |reply| Command::Apply {
+            spec,
+            rollback_to,
+            settle,
+            reply,
+        })
+        .await
+    }
+
+    /// Restores `snapshot`, returning the knobs that could not be restored.
+    pub async fn restore(
+        &self,
+        snapshot: KnobSnapshot,
+        settle: Duration,
+    ) -> anyhow::Result<Vec<StepFailure>> {
+        self.request_within(APPLY_TIMEOUT, |reply| Command::Restore {
+            snapshot,
+            settle,
+            reply,
+        })
+        .await
+    }
+
     async fn request<T>(
         &self,
+        command: impl FnOnce(oneshot::Sender<T>) -> Command,
+    ) -> anyhow::Result<T> {
+        self.request_within(COMMAND_TIMEOUT, command).await
+    }
+
+    async fn request_within<T>(
+        &self,
+        timeout: Duration,
         command: impl FnOnce(oneshot::Sender<T>) -> Command,
     ) -> anyhow::Result<T> {
         let (reply, response) = oneshot::channel();
@@ -90,7 +160,7 @@ impl HardwareHandle {
             .send(command(reply))
             .await
             .map_err(|_| anyhow!("the hardware thread has stopped"))?;
-        tokio::time::timeout(COMMAND_TIMEOUT, response)
+        tokio::time::timeout(timeout, response)
             .await
             .context("the hardware thread did not answer in time")?
             .map_err(|_| anyhow!("the hardware thread dropped the request"))
@@ -101,6 +171,7 @@ struct Actor {
     hardware: Hardware,
     fans: Vec<FanInfo>,
     last_energy: Option<(EnergyReading, Instant)>,
+    gpu_support: GpuSupport,
     /// Failures already reported at warn level; repeats go to debug to keep the journal quiet
     /// at 1 Hz.
     reported: HashSet<String>,
@@ -117,6 +188,7 @@ impl Actor {
             hardware,
             fans,
             last_energy: None,
+            gpu_support: GpuSupport::default(),
             reported: HashSet::new(),
         }
     }
@@ -129,6 +201,34 @@ impl Actor {
                 }
                 Command::Capabilities(reply) => {
                     let _ = reply.send(self.hardware.capabilities());
+                }
+                Command::Capture { touched, reply } => {
+                    let _ = reply.send(transaction::capture(&self.hardware, &touched));
+                }
+                Command::CaptureAll(reply) => {
+                    let _ = reply.send(transaction::capture_all(&self.hardware));
+                }
+                Command::Apply {
+                    spec,
+                    rollback_to,
+                    settle,
+                    reply,
+                } => {
+                    let result = transaction::apply(
+                        &mut self.hardware,
+                        &spec,
+                        &rollback_to,
+                        settle,
+                        &mut self.gpu_support,
+                    );
+                    let _ = reply.send(result);
+                }
+                Command::Restore {
+                    snapshot,
+                    settle,
+                    reply,
+                } => {
+                    let _ = reply.send(transaction::restore(&mut self.hardware, &snapshot, settle));
                 }
             }
         }

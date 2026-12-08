@@ -2,114 +2,36 @@
 //! D-Bus connection: no system bus, no root and no hardware needed.
 #![cfg(test)]
 
-use std::os::unix::net::UnixStream;
+mod common;
+
 use std::time::Duration;
 
+use common::{Options, awccd, error_name, next, start};
 use tokio::sync::oneshot;
-use ufo_core::dbus::{
-    CapabilitiesDto, EventDto, MetricDto, MetricValueDto, SampleDto, SeriesDto, StateDto,
-};
 use ufo_core::power::PowerSource;
 use ufo_core::thermal::ThermalProfile;
-use ufo_daemon::actor::HardwareHandle;
-use ufo_daemon::agents::{AgentDetector, AgentStatus};
-use ufo_daemon::status::Status;
-use ufo_daemon::{Daemon, DaemonConfig};
+use ufo_daemon::DaemonConfig;
 use ufo_hal::mock::MockHal;
-use ufo_telemetry::{Store, Telemetry};
-use zbus::connection::Builder;
-use zbus::{Connection, Guid};
 
-#[zbus::proxy(
-    interface = "io.github.lucastelso.Ufo1.Manager",
-    default_service = "io.github.lucastelso.Ufo1",
-    default_path = "/io/github/lucastelso/Ufo1"
-)]
-trait Manager {
-    fn get_state(&self) -> zbus::Result<StateDto>;
-    fn get_capabilities(&self) -> zbus::Result<CapabilitiesDto>;
-    #[zbus(signal)]
-    fn state_changed(&self, state: StateDto) -> zbus::Result<()>;
-}
-
-#[zbus::proxy(
-    interface = "io.github.lucastelso.Ufo1.Telemetry",
-    default_service = "io.github.lucastelso.Ufo1",
-    default_path = "/io/github/lucastelso/Ufo1"
-)]
-trait Telemetry {
-    fn recent(&self, seconds: u32) -> zbus::Result<Vec<SampleDto>>;
-    fn query(
-        &self,
-        metrics: &[&str],
-        from: i64,
-        to: i64,
-        granularity: &str,
-    ) -> zbus::Result<Vec<SeriesDto>>;
-    fn events(&self, since: i64, limit: u32) -> zbus::Result<Vec<EventDto>>;
-    fn list_metrics(&self) -> zbus::Result<Vec<MetricDto>>;
-    #[zbus(signal)]
-    fn sample(
-        &self,
-        ts_ms: i64,
-        values: Vec<MetricValueDto>,
-        profile: String,
-        power_source: String,
-    ) -> zbus::Result<()>;
-}
-
-fn awccd(state: &str) -> AgentStatus {
-    AgentStatus {
-        unit: "awccd.service".to_owned(),
-        active_state: state.to_owned(),
-        blocks_control: true,
-    }
-}
-
-struct Harness {
-    mock: MockHal,
-    daemon: Daemon,
-    client: Connection,
-}
-
-async fn harness(agents: Vec<AgentStatus>, config: DaemonConfig) -> Harness {
-    let (server_socket, client_socket) = UnixStream::pair().unwrap();
-    let guid = Guid::generate();
-    let (server, client) = tokio::join!(
-        async {
-            Builder::unix_stream(server_socket)
-                .server(guid)
-                .p2p()
-                .build()
-                .await
-        },
-        async { Builder::unix_stream(client_socket).p2p().build().await },
-    );
-    let (server, client) = (server.unwrap(), client.unwrap());
-
-    let mock = MockHal::g15_5530();
-    let daemon = Daemon::start(
-        server,
-        HardwareHandle::spawn(mock.hardware()).unwrap(),
-        Telemetry::new(Store::open_in_memory().unwrap()),
-        AgentDetector::Fixed(Ok(agents)),
-        Status::new(false, None, true),
+async fn harness(
+    agents: Vec<ufo_daemon::agents::AgentStatus>,
+    config: DaemonConfig,
+) -> (common::Harness, tempfile::TempDir) {
+    let state = tempfile::tempdir().unwrap();
+    let options = Options {
+        agents,
         config,
-    )
-    .await
-    .unwrap();
-    Harness {
-        mock,
-        daemon,
-        client,
-    }
+        ..Options::default()
+    };
+    let h = start(&MockHal::g15_5530(), state.path(), options).await;
+    (h, state)
 }
 
 #[tokio::test]
 async fn state_reports_hardware_and_observe_only_reasons() {
-    let h = harness(vec![awccd("active")], DaemonConfig::default()).await;
+    let (h, _state) = harness(vec![awccd("active")], DaemonConfig::default()).await;
     h.daemon.sample_once().await.unwrap();
-    let manager = ManagerProxy::new(&h.client).await.unwrap();
+    let manager = h.manager().await;
 
     let state = manager.get_state().await.unwrap();
     assert!(state.observe_only);
@@ -135,26 +57,19 @@ async fn state_reports_hardware_and_observe_only_reasons() {
 
 #[tokio::test]
 async fn control_is_allowed_without_blocking_agents() {
-    let h = harness(vec![awccd("inactive")], DaemonConfig::default()).await;
-    let state = ManagerProxy::new(&h.client)
-        .await
-        .unwrap()
-        .get_state()
-        .await
-        .unwrap();
+    let (h, _state) = harness(vec![awccd("inactive")], DaemonConfig::default()).await;
+    let state = h.manager().await.get_state().await.unwrap();
     assert!(!state.observe_only, "{:?}", state.observe_only_reasons);
 }
 
 #[tokio::test]
 async fn samples_are_streamed_buffered_and_stored() {
-    let h = harness(vec![], DaemonConfig::default()).await;
-    let telemetry = TelemetryProxy::new(&h.client).await.unwrap();
+    let (h, _state) = harness(vec![], DaemonConfig::default()).await;
+    let telemetry = h.telemetry().await;
     let mut samples = telemetry.receive_sample().await.unwrap();
 
     h.daemon.sample_once().await.unwrap();
-    let signal = tokio::time::timeout(Duration::from_secs(5), futures_next(&mut samples))
-        .await
-        .unwrap();
+    let signal = next(&mut samples).await;
     let args = signal.args().unwrap();
     let keys: Vec<&str> = args.values.iter().map(|v| v.key.as_str()).collect();
     assert!(
@@ -187,14 +102,10 @@ async fn samples_are_streamed_buffered_and_stored() {
 
 #[tokio::test]
 async fn invalid_queries_get_typed_errors() {
-    let h = harness(vec![], DaemonConfig::default()).await;
+    let (h, _state) = harness(vec![], DaemonConfig::default()).await;
     h.daemon.sample_once().await.unwrap();
     h.daemon.flush().await.unwrap();
-    let telemetry = TelemetryProxy::new(&h.client).await.unwrap();
-    let error_name = |result: zbus::Result<Vec<SeriesDto>>| match result {
-        Err(zbus::Error::MethodError(name, _, _)) => name.to_string(),
-        other => panic!("expected a method error, got {other:?}"),
-    };
+    let telemetry = h.telemetry().await;
     assert_eq!(
         error_name(telemetry.query(&["cpu.temp"], 0, 10, "2m").await),
         "io.github.lucastelso.Ufo1.Error.InvalidArgs"
@@ -215,9 +126,9 @@ async fn invalid_queries_get_typed_errors() {
 
 #[tokio::test]
 async fn observed_changes_become_events_and_state_signals() {
-    let h = harness(vec![], DaemonConfig::default()).await;
-    let manager = ManagerProxy::new(&h.client).await.unwrap();
-    let telemetry = TelemetryProxy::new(&h.client).await.unwrap();
+    let (h, _state) = harness(vec![], DaemonConfig::default()).await;
+    let manager = h.manager().await;
+    let telemetry = h.telemetry().await;
     h.daemon.sample_once().await.unwrap();
     let mut changes = manager.receive_state_changed().await.unwrap();
 
@@ -227,9 +138,7 @@ async fn observed_changes_become_events_and_state_signals() {
     });
     h.daemon.sample_once().await.unwrap();
 
-    let signal = tokio::time::timeout(Duration::from_secs(5), futures_next(&mut changes))
-        .await
-        .unwrap();
+    let signal = next(&mut changes).await;
     let state = signal.args().unwrap().state;
     assert_eq!(state.thermal_profile.as_deref(), Some("balanced"));
     assert_eq!(state.power_source, "battery");
@@ -257,7 +166,7 @@ async fn run_loop_samples_and_flushes_on_shutdown() {
         sample_interval: Duration::from_millis(20),
         ..DaemonConfig::default()
     };
-    let h = harness(vec![], config).await;
+    let (h, _state) = harness(vec![], config).await;
     let (stop, stopped) = oneshot::channel::<()>();
     let daemon = h.daemon.clone();
     let task = tokio::spawn(async move {
@@ -271,15 +180,10 @@ async fn run_loop_samples_and_flushes_on_shutdown() {
     stop.send(()).unwrap();
     task.await.unwrap().unwrap();
 
-    let telemetry = TelemetryProxy::new(&h.client).await.unwrap();
+    let telemetry = h.telemetry().await;
     let series = telemetry
         .query(&["cpu.temp"], 0, i64::MAX / 2, "raw")
         .await
         .unwrap();
     assert!(series[0].points.len() >= 3, "{}", series[0].points.len());
-}
-
-async fn futures_next<S: futures_util::Stream + Unpin>(stream: &mut S) -> S::Item {
-    use futures_util::StreamExt;
-    stream.next().await.unwrap()
 }

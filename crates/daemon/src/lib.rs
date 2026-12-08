@@ -8,12 +8,19 @@
 
 pub mod actor;
 pub mod agents;
+pub mod authz;
 pub mod config;
+pub mod control;
 pub mod dbus;
 pub mod logging;
+pub mod logind;
 pub mod notify;
+pub mod persist;
+pub mod profiles;
+pub mod ratelimit;
 pub mod sampling;
 pub mod service;
 pub mod status;
+pub mod transaction;
 
-pub use service::{Daemon, DaemonConfig};
+pub use service::{Daemon, DaemonConfig, Services};

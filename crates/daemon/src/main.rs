@@ -1,18 +1,27 @@
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use anyhow::Context;
 use clap::{Parser, ValueEnum};
 use ufo_core::dbus::BUS_NAME;
 use ufo_daemon::actor::HardwareHandle;
 use ufo_daemon::agents::AgentDetector;
+use ufo_daemon::authz::Authorizer;
 use ufo_daemon::config::load_policy;
+use ufo_daemon::control::ControlConfig;
+use ufo_daemon::persist::{StateFiles, read_boot_id};
 use ufo_daemon::status::Status;
-use ufo_daemon::{Daemon, DaemonConfig, logging, notify};
+use ufo_daemon::{Daemon, DaemonConfig, Services, logging, logind, notify};
 use ufo_hal::{SysfsRoot, discover};
 use ufo_telemetry::{Store, Telemetry};
 use zbus::Connection;
+
+const BOOT_ID: &str = "/proc/sys/kernel/random/boot_id";
+/// Delay after a platform-profile change before writing limits, in case the EC reprograms
+/// them; to be tuned with the phase 0b measurements (E1).
+const PROFILE_SETTLE: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Bus {
@@ -88,6 +97,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
         report.turbo_control.clone().unwrap_or_else(none),
         report.gpu_control.clone().unwrap_or_else(none),
     );
+    let bios_version = discovery.report.bios_version.clone();
     let hardware = HardwareHandle::spawn(discovery.hardware)?;
     let telemetry = Telemetry::new(open_store(&args.state_dir)?);
 
@@ -96,26 +106,44 @@ async fn run(args: Args) -> anyhow::Result<()> {
         Bus::Session => Connection::session().await,
     }
     .context("cannot connect to the D-Bus bus")?;
-    let detector = match args.bus {
-        Bus::System => AgentDetector::Systemd(connection.clone()),
-        Bus::Session => match Connection::system().await {
-            Ok(system) => AgentDetector::Systemd(system),
-            Err(error) => AgentDetector::Fixed(Err(format!(
-                "no system bus to check for conflicting services: {error}"
-            ))),
-        },
+    // systemd and logind live on the system bus even when serving on the session bus.
+    let system = match args.bus {
+        Bus::System => Ok(connection.clone()),
+        Bus::Session => Connection::system().await,
     };
-    let status = Status::new(args.observe_only, policy.error, running_as_root());
-
-    let daemon = Daemon::start(
-        connection.clone(),
+    let detector = match &system {
+        Ok(system) => AgentDetector::Systemd(system.clone()),
+        Err(error) => AgentDetector::Fixed(Err(format!(
+            "no system bus to check for conflicting services: {error}"
+        ))),
+    };
+    let authorizer = match args.bus {
+        Bus::System => Authorizer::Polkit(connection.clone()),
+        Bus::Session => {
+            tracing::warn!("serving on the session bus: callers are not checked with polkit");
+            Authorizer::SessionBus
+        }
+    };
+    let control = ControlConfig {
+        policy: policy.policy,
+        boot_id: read_boot_id(Path::new(BOOT_ID))?,
+        bios_version: bios_version.clone(),
+        files: StateFiles::new(&args.state_dir),
+        settle: PROFILE_SETTLE,
+    };
+    let services = Services {
         hardware,
         telemetry,
         detector,
-        status,
-        DaemonConfig::default(),
-    )
-    .await?;
+        authorizer,
+        status: Status::new(args.observe_only, policy.error, running_as_root()),
+        control,
+    };
+
+    let daemon = Daemon::start(connection.clone(), services, DaemonConfig::default()).await?;
+    if let Ok(system) = system {
+        tokio::spawn(logind::watch_sleep(daemon.clone(), system));
+    }
     connection
         .request_name(BUS_NAME)
         .await

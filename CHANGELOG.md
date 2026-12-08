@@ -58,5 +58,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   conflicting services through systemd (an active `awccd` forces observe-only), journald logging
   and systemd readiness and watchdog notifications. `--bus session --observe-only` runs it
   without root.
+- `ufod` (control, phase 6b): profiles (built-in firmware profiles and user profiles with the
+  `Draft → Confirmed → BootValidated` lifecycle), ordered apply transaction with rollback,
+  experiments with a persisted dead-man's switch (deadline, revert, watchdog, suspend,
+  shutdown and crash recovery), thermal watchdog falling back to `balanced`, reconciliation of
+  external changes with contention detection, firmware power ceiling learned per BIOS version,
+  boot restore behind a sentinel, G-Mode toggle, polkit authorization checked before the
+  control lock and a rate limit on mutating calls.
+- `ufo-hal`: the discovery report includes the machine model and the BIOS version.
 - Bilingual documentation: English by default, with a Portuguese (pt-BR) version alongside
   each document.

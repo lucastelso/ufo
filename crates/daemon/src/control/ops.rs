@@ -1,0 +1,330 @@
+//! D-Bus operations. The caller has already checked authorization, so nothing here waits for
+//! polkit while holding the control lock.
+
+use super::*;
+
+impl Inner {
+    pub(crate) async fn list_profiles(&self) -> Result<Vec<ProfileDto>, UfoError> {
+        let caps = self.capabilities_or_error().await?;
+        let ctl = self.control.lock().await;
+        Ok(ctl
+            .profiles
+            .list(&caps)
+            .iter()
+            .map(|(profile, builtin)| ProfileDto::new(profile, *builtin))
+            .collect())
+    }
+
+    pub(crate) async fn limits(&self) -> Result<LimitsDto, UfoError> {
+        let caps = self.capabilities_or_error().await?;
+        let ctl = self.control.lock().await;
+        let policy = &ctl.policy;
+        let cpu = if caps.cpu_power.is_some_and(|cpu| cpu.msr) {
+            policy.cpu_bounds(ctl.ceiling()).map_err(|e| e.to_string())
+        } else {
+            Err("this machine has no RAPL MSR zone".to_owned())
+        };
+        let gpu = caps.gpu.as_ref();
+        Ok(LimitsDto {
+            cpu_pl1: cpu.as_ref().ok().map(|b| WattRangeDto::from(b.pl1)),
+            cpu_pl2_max_w: cpu.as_ref().ok().map(|b| b.pl2_max.as_watts()),
+            cpu_unavailable: cpu.err(),
+            gpu_power: gpu
+                .and_then(|g| policy.gpu_power_bounds(g.power_limit_range).ok())
+                .map(WattRangeDto::from),
+            gpu_clock_floor_mhz: policy.gpu.clock_floor_mhz.get(),
+            gpu_clock_max_mhz: gpu.and_then(|g| g.max_graphics_clock).map(|c| c.get()),
+            fan_min_boost: policy.fans.custom_min_boost.get(),
+            fan_boost_requires_custom: policy.fans.boost_requires_custom,
+            experiment_default_timeout_s: policy.experiment.default_timeout_s,
+            experiment_max_timeout_s: policy.experiment.max_timeout_s,
+        })
+    }
+
+    pub(crate) async fn apply_profile(&self, name: &str) -> Result<(), UfoError> {
+        let name = profile_name(name)?;
+        let mut ctl = self.control.lock().await;
+        self.admit(&mut ctl)?;
+        self.apply_profile_locked(&mut ctl, &name).await?;
+        drop(ctl);
+        self.publish_state().await;
+        Ok(())
+    }
+
+    /// G-Mode is the firmware `performance` profile; toggling it off returns to the profile
+    /// that was active before, or `balanced`.
+    pub(crate) async fn toggle_gmode(&self) -> Result<(), UfoError> {
+        let mut ctl = self.control.lock().await;
+        self.admit(&mut ctl)?;
+        let current = self
+            .hardware
+            .capture(ProfileSpec::default())
+            .await
+            .map_err(hardware_error)?
+            .thermal_profile;
+        let performance = ProfileName::new(ThermalProfile::Performance.as_kernel_str())
+            .map_err(|e| UfoError::Internal(e.to_string()))?;
+        let target = if current == Some(ThermalProfile::Performance) {
+            match ctl.gmode_return.take() {
+                Some(previous) => previous,
+                None => ProfileName::new(ThermalProfile::Balanced.as_kernel_str())
+                    .map_err(|e| UfoError::Internal(e.to_string()))?,
+            }
+        } else {
+            ctl.gmode_return = ctl.active.as_ref().and_then(|a| a.name.clone());
+            performance
+        };
+        self.apply_profile_locked(&mut ctl, &target).await?;
+        drop(ctl);
+        self.publish_state().await;
+        Ok(())
+    }
+
+    pub(crate) async fn restore_firmware_defaults(&self) -> Result<(), UfoError> {
+        let mut ctl = self.control.lock().await;
+        self.admit(&mut ctl)?;
+        if ctl.experiment.is_some() {
+            self.end_experiment(&mut ctl, RollbackReason::UserRevert)
+                .await;
+        }
+        let baseline = ctl
+            .baseline
+            .clone()
+            .ok_or_else(|| UfoError::Unsupported("the firmware baseline is unknown".to_owned()))?;
+        let failures = self
+            .hardware
+            .restore(baseline, ctl.settle)
+            .await
+            .map_err(hardware_error)?;
+        if failures.is_empty()
+            && let Err(error) = persist::remove(&ctl.files.experiment())
+        {
+            tracing::warn!("{error:#}");
+        }
+        ctl.active = None;
+        ctl.remember_last_profile(None);
+        ctl.reconciler.reset();
+        ctl.reported_contended.clear();
+        ctl.sync_watchdog();
+        self.update_view(&ctl);
+        drop(ctl);
+        let detail = if failures.is_empty() {
+            "firmware defaults restored".to_owned()
+        } else {
+            format!(
+                "firmware defaults partially restored: {}",
+                failures
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            )
+        };
+        self.record_event(EventKind::ProfileApplied, detail.clone())
+            .await;
+        self.publish_state().await;
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(UfoError::Hardware(detail))
+        }
+    }
+
+    pub(crate) async fn start_experiment(
+        &self,
+        spec: ProfileSpec,
+        timeout_s: u32,
+        owner: Option<String>,
+    ) -> Result<String, UfoError> {
+        let mut ctl = self.control.lock().await;
+        self.admit(&mut ctl)?;
+        let id = self
+            .start_experiment_locked(&mut ctl, spec, None, timeout_s, owner)
+            .await?;
+        drop(ctl);
+        self.publish_state().await;
+        Ok(id.to_string())
+    }
+
+    pub(crate) async fn try_profile(
+        &self,
+        name: &str,
+        timeout_s: u32,
+        owner: Option<String>,
+    ) -> Result<String, UfoError> {
+        let name = profile_name(name)?;
+        let mut ctl = self.control.lock().await;
+        self.admit(&mut ctl)?;
+        let caps = self.capabilities_or_error().await?;
+        let (profile, builtin) = ctl
+            .profiles
+            .get(&name, &caps)
+            .ok_or_else(|| UfoError::NotFound(format!("no profile named {name}")))?;
+        if builtin {
+            return Err(UfoError::Unsupported(format!(
+                "{name} is a firmware profile; apply it directly"
+            )));
+        }
+        let id = self
+            .start_experiment_locked(&mut ctl, profile.spec, Some(name), timeout_s, owner)
+            .await?;
+        drop(ctl);
+        self.publish_state().await;
+        Ok(id.to_string())
+    }
+
+    /// `Some(owner)` of the running experiment with this id.
+    pub(crate) async fn experiment_owner(&self, id: &str) -> Result<Option<String>, UfoError> {
+        let id = ExperimentId::parse(id).map_err(|e| UfoError::InvalidArgs(e.to_string()))?;
+        let ctl = self.control.lock().await;
+        match ctl.experiment.as_ref() {
+            Some(running) if running.experiment.id() == id => Ok(running.owner.clone()),
+            _ => Err(UfoError::NotFound(format!("no running experiment {id}"))),
+        }
+    }
+
+    pub(crate) async fn confirm_experiment(&self, id: &str) -> Result<(), UfoError> {
+        let id = ExperimentId::parse(id).map_err(|e| UfoError::InvalidArgs(e.to_string()))?;
+        let mut ctl = self.control.lock().await;
+        let Some(running) = ctl.experiment.as_mut().filter(|r| r.experiment.id() == id) else {
+            return Err(UfoError::NotFound(format!("no running experiment {id}")));
+        };
+        if let Err(error) = running.experiment.confirm(Instant::now()) {
+            self.end_experiment(&mut ctl, RollbackReason::Timeout).await;
+            drop(ctl);
+            self.publish_state().await;
+            return Err(UfoError::NotFound(format!("experiment {id}: {error}")));
+        }
+        let Some(running) = ctl.experiment.take() else {
+            return Err(UfoError::Internal("experiment vanished".to_owned()));
+        };
+        if let Err(error) = persist::remove(&ctl.files.experiment()) {
+            tracing::warn!("{error:#}");
+        }
+        if let Some(name) = &running.profile {
+            let caps = self.capabilities_or_error().await?;
+            if let Some((mut profile, false)) = ctl.profiles.get(name, &caps) {
+                profile.confirm();
+                if let Err(error) = ctl.profiles.save(profile) {
+                    tracing::warn!("profile {name} not marked confirmed: {error:#}");
+                }
+            }
+            ctl.remember_last_profile(Some(name));
+        } else {
+            ctl.remember_last_profile(None);
+        }
+        ctl.active = Some(Active {
+            name: running.profile.clone(),
+            spec: running.spec.clone(),
+        });
+        ctl.reconciler.reset();
+        ctl.sync_watchdog();
+        self.update_view(&ctl);
+        drop(ctl);
+        self.record_event(EventKind::ExperimentEnded, format!("{id} confirmed"))
+            .await;
+        if let Ok(emitter) = self.emitter() {
+            let _ =
+                ManagerIface::experiment_ended(&emitter, &id.to_string(), "confirmed", "").await;
+        }
+        self.publish_state().await;
+        Ok(())
+    }
+
+    /// Always allowed: reverting only restores what was there before.
+    pub(crate) async fn revert_experiment(&self, id: &str) -> Result<(), UfoError> {
+        let id = ExperimentId::parse(id).map_err(|e| UfoError::InvalidArgs(e.to_string()))?;
+        let mut ctl = self.control.lock().await;
+        if !ctl
+            .experiment
+            .as_ref()
+            .is_some_and(|r| r.experiment.id() == id)
+        {
+            return Err(UfoError::NotFound(format!("no running experiment {id}")));
+        }
+        self.end_experiment(&mut ctl, RollbackReason::UserRevert)
+            .await;
+        drop(ctl);
+        self.publish_state().await;
+        Ok(())
+    }
+
+    pub(crate) async fn save_profile(&self, name: &str, spec: ProfileSpec) -> Result<(), UfoError> {
+        let name = profile_name(name)?;
+        if is_reserved_name(&name) {
+            return Err(UfoError::InvalidArgs(format!(
+                "{name} is the name of a firmware profile"
+            )));
+        }
+        let caps = self.capabilities_or_error().await?;
+        let mut ctl = self.control.lock().await;
+        self.admit(&mut ctl)?;
+        let spec = ctl.validate(&spec, &caps)?;
+        let profile = match ctl.profiles.get(&name, &caps) {
+            Some((mut existing, _)) => {
+                existing.update_spec(spec);
+                existing
+            }
+            None => Profile::new(name.clone(), spec),
+        };
+        ctl.profiles
+            .save(profile)
+            .map_err(|e| UfoError::Internal(format!("{e:#}")))?;
+        drop(ctl);
+        tracing::info!("profile {name} saved");
+        Ok(())
+    }
+
+    pub(crate) async fn delete_profile(&self, name: &str) -> Result<(), UfoError> {
+        let name = profile_name(name)?;
+        if is_reserved_name(&name) {
+            return Err(UfoError::Unsupported(format!(
+                "{name} is a built-in firmware profile"
+            )));
+        }
+        let mut ctl = self.control.lock().await;
+        self.admit(&mut ctl)?;
+        let deleted = ctl
+            .profiles
+            .delete(&name)
+            .map_err(|e| UfoError::Internal(format!("{e:#}")))?;
+        if !deleted {
+            return Err(UfoError::NotFound(format!("no profile named {name}")));
+        }
+        if let Some(active) = ctl
+            .active
+            .as_mut()
+            .filter(|a| a.name.as_ref() == Some(&name))
+        {
+            active.name = None;
+            ctl.remember_last_profile(None);
+        }
+        self.update_view(&ctl);
+        drop(ctl);
+        self.publish_state().await;
+        Ok(())
+    }
+
+    pub(crate) async fn set_boot_validated(&self, name: &str, value: bool) -> Result<(), UfoError> {
+        let name = profile_name(name)?;
+        if is_reserved_name(&name) {
+            return Err(UfoError::Unsupported(format!(
+                "{name} is a firmware profile and always restorable at boot"
+            )));
+        }
+        let caps = self.capabilities_or_error().await?;
+        let mut ctl = self.control.lock().await;
+        self.admit(&mut ctl)?;
+        let (mut profile, _) = ctl
+            .profiles
+            .get(&name, &caps)
+            .ok_or_else(|| UfoError::NotFound(format!("no profile named {name}")))?;
+        profile
+            .set_boot_validated(value)
+            .map_err(|e| UfoError::Unsupported(e.to_string()))?;
+        ctl.profiles
+            .save(profile)
+            .map_err(|e| UfoError::Internal(format!("{e:#}")))?;
+        Ok(())
+    }
+}

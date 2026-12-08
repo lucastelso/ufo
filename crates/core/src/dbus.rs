@@ -11,10 +11,11 @@ use serde::{Deserialize, Serialize};
 use zbus::Type;
 
 use crate::capabilities::{Capabilities, CpuPowerCapabilities};
-use crate::gpu::GpuCapabilities;
-use crate::power::{RaplZoneLimits, WattRange};
-use crate::thermal::FanInfo;
-use crate::units::Watts;
+use crate::gpu::{GpuCapabilities, GpuClockRange, GpuTarget};
+use crate::power::{CpuPowerLimits, RaplZoneLimits, WattRange};
+use crate::profile::{Profile, ProfileSpec, ProfileStatus};
+use crate::thermal::{FanBoostSetting, FanId, FanInfo, ThermalProfile};
+use crate::units::{ClockMhz, FanBoost, Watts};
 
 pub const BUS_NAME: &str = "io.github.lucastelso.Ufo1";
 pub const OBJECT_PATH: &str = "/io/github/lucastelso/Ufo1";
@@ -96,6 +97,34 @@ pub struct StateDto {
     pub fan_boost: Vec<FanBoostDto>,
     pub gpu: Option<GpuStateDto>,
     pub agents: Vec<AgentDto>,
+    /// Settings ufo applied and maintains; `None` while the firmware is in charge.
+    pub active_profile: Option<ActiveProfileDto>,
+    pub experiment: Option<ExperimentDto>,
+    pub watchdog: WatchdogDto,
+    /// Knobs that another agent keeps reverting; ufo stopped re-applying them.
+    pub contended: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ActiveProfileDto {
+    /// Empty for settings applied by a confirmed ad-hoc experiment.
+    pub name: String,
+    pub custom: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ExperimentDto {
+    pub id: String,
+    pub deadline_ms: i64,
+    /// Profile being tried, if the experiment came from `TryProfile`.
+    pub profile: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+pub struct WatchdogDto {
+    pub armed: bool,
+    /// Seconds left before new experiments and custom profiles are accepted again.
+    pub cooldown_s: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -185,6 +214,163 @@ impl From<&Capabilities> for CapabilitiesDto {
             power_source: caps.power_source,
         }
     }
+}
+
+/// A value received over D-Bus that does not form a valid domain value.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct DtoError(pub String);
+
+fn invalid(error: impl std::fmt::Display) -> DtoError {
+    DtoError(error.to_string())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+pub struct CpuLimitsDto {
+    pub pl1_w: f64,
+    pub pl2_w: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ClockRangeDto {
+    pub min_mhz: u32,
+    pub max_mhz: u32,
+}
+
+/// Knobs of a profile. Absent values and an empty fan list mean "leave unchanged".
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, Type)]
+pub struct ProfileSpecDto {
+    /// Kernel name of a platform profile.
+    pub thermal_profile: Option<String>,
+    pub turbo: Option<bool>,
+    pub cpu_limits: Option<CpuLimitsDto>,
+    pub gpu_power_limit_w: Option<f64>,
+    pub gpu_locked_clocks: Option<ClockRangeDto>,
+    pub fan_boost: Vec<FanBoostDto>,
+}
+
+impl From<&ProfileSpec> for ProfileSpecDto {
+    fn from(spec: &ProfileSpec) -> Self {
+        Self {
+            thermal_profile: spec.thermal_profile.map(|p| p.as_kernel_str().to_owned()),
+            turbo: spec.turbo,
+            cpu_limits: spec.cpu_limits.map(|l| CpuLimitsDto {
+                pl1_w: watts(l.pl1()),
+                pl2_w: watts(l.pl2()),
+            }),
+            gpu_power_limit_w: spec.gpu.power_limit.map(watts),
+            gpu_locked_clocks: spec.gpu.locked_clocks.map(|r| ClockRangeDto {
+                min_mhz: r.min().get(),
+                max_mhz: r.max().get(),
+            }),
+            fan_boost: spec
+                .fan_boost
+                .iter()
+                .map(|f| FanBoostDto {
+                    fan: f.fan.channel(),
+                    boost: f.boost.get(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Converts every value into its validated newtype; this is where malformed input from the bus
+/// stops. Policy limits are checked afterwards by the daemon.
+impl TryFrom<ProfileSpecDto> for ProfileSpec {
+    type Error = DtoError;
+
+    fn try_from(dto: ProfileSpecDto) -> Result<Self, Self::Error> {
+        let thermal_profile = dto
+            .thermal_profile
+            .map(|name| {
+                ThermalProfile::from_kernel_str(&name)
+                    .ok_or_else(|| DtoError(format!("unknown thermal profile {name:?}")))
+            })
+            .transpose()?;
+        let cpu_limits = dto
+            .cpu_limits
+            .map(|l| {
+                let pl1 = Watts::from_watts(l.pl1_w).map_err(invalid)?;
+                let pl2 = Watts::from_watts(l.pl2_w).map_err(invalid)?;
+                CpuPowerLimits::new(pl1, pl2).map_err(invalid)
+            })
+            .transpose()?;
+        let power_limit = dto
+            .gpu_power_limit_w
+            .map(|w| Watts::from_watts(w).map_err(invalid))
+            .transpose()?;
+        let locked_clocks = dto
+            .gpu_locked_clocks
+            .map(|r| {
+                let min = ClockMhz::new(r.min_mhz).map_err(invalid)?;
+                let max = ClockMhz::new(r.max_mhz).map_err(invalid)?;
+                GpuClockRange::new(min, max).map_err(invalid)
+            })
+            .transpose()?;
+        let fan_boost = dto
+            .fan_boost
+            .into_iter()
+            .map(|f| {
+                Ok(FanBoostSetting {
+                    fan: FanId::new(f.fan).map_err(invalid)?,
+                    boost: FanBoost::new(f.boost),
+                })
+            })
+            .collect::<Result<Vec<_>, DtoError>>()?;
+        Ok(ProfileSpec {
+            thermal_profile,
+            turbo: dto.turbo,
+            cpu_limits,
+            gpu: GpuTarget {
+                power_limit,
+                locked_clocks,
+            },
+            fan_boost,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct ProfileDto {
+    pub name: String,
+    /// `draft`, `confirmed` or `boot_validated`.
+    pub status: String,
+    /// Built-in firmware profiles cannot be edited or deleted.
+    pub builtin: bool,
+    pub spec: ProfileSpecDto,
+}
+
+impl ProfileDto {
+    pub fn new(profile: &Profile, builtin: bool) -> Self {
+        Self {
+            name: profile.name.to_string(),
+            status: match profile.status() {
+                ProfileStatus::Draft => "draft",
+                ProfileStatus::Confirmed => "confirmed",
+                ProfileStatus::BootValidated => "boot_validated",
+            }
+            .to_owned(),
+            builtin,
+            spec: ProfileSpecDto::from(&profile.spec),
+        }
+    }
+}
+
+/// Ranges a request must fit: the intersection of hardware, safety policy and firmware ceiling.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct LimitsDto {
+    pub cpu_pl1: Option<WattRangeDto>,
+    pub cpu_pl2_max_w: Option<f64>,
+    /// Why CPU limits cannot be changed, when the ranges are absent.
+    pub cpu_unavailable: Option<String>,
+    pub gpu_power: Option<WattRangeDto>,
+    pub gpu_clock_floor_mhz: u32,
+    pub gpu_clock_max_mhz: Option<u32>,
+    pub fan_min_boost: u8,
+    pub fan_boost_requires_custom: bool,
+    pub experiment_default_timeout_s: u32,
+    pub experiment_max_timeout_s: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -331,14 +517,77 @@ mod tests {
                 active_state: "active".to_owned(),
                 blocks_control: true,
             }],
+            active_profile: None,
+            experiment: Some(ExperimentDto {
+                id: "00000000000000ab".to_owned(),
+                deadline_ms: 1_000,
+                profile: None,
+            }),
+            watchdog: WatchdogDto::default(),
+            contended: vec!["cpu_limits".to_owned()],
         };
         assert_eq!(round_trip(&state), state);
+    }
+
+    #[test]
+    fn profile_specs_are_validated_on_the_way_in() {
+        let dto = ProfileSpecDto {
+            thermal_profile: Some("custom".to_owned()),
+            turbo: Some(false),
+            cpu_limits: Some(CpuLimitsDto {
+                pl1_w: 35.0,
+                pl2_w: 45.0,
+            }),
+            gpu_power_limit_w: Some(60.0),
+            gpu_locked_clocks: Some(ClockRangeDto {
+                min_mhz: 300,
+                max_mhz: 1200,
+            }),
+            fan_boost: vec![FanBoostDto { fan: 1, boost: 200 }],
+        };
+        let spec = ProfileSpec::try_from(round_trip(&dto)).unwrap();
+        assert_eq!(spec.thermal_profile, Some(ThermalProfile::Custom));
+        assert_eq!(ProfileSpecDto::from(&spec), dto);
+
+        let rejected = [
+            ProfileSpecDto {
+                thermal_profile: Some("turbo".to_owned()),
+                ..ProfileSpecDto::default()
+            },
+            ProfileSpecDto {
+                cpu_limits: Some(CpuLimitsDto {
+                    pl1_w: 45.0,
+                    pl2_w: 35.0,
+                }),
+                ..ProfileSpecDto::default()
+            },
+            ProfileSpecDto {
+                gpu_power_limit_w: Some(f64::NAN),
+                ..ProfileSpecDto::default()
+            },
+            ProfileSpecDto {
+                gpu_locked_clocks: Some(ClockRangeDto {
+                    min_mhz: 1200,
+                    max_mhz: 300,
+                }),
+                ..ProfileSpecDto::default()
+            },
+            ProfileSpecDto {
+                fan_boost: vec![FanBoostDto { fan: 0, boost: 1 }],
+                ..ProfileSpecDto::default()
+            },
+        ];
+        for dto in rejected {
+            assert!(ProfileSpec::try_from(dto.clone()).is_err(), "{dto:?}");
+        }
     }
 
     #[test]
     fn signatures_stay_within_the_dbus_limit() {
         for signature in [
             StateDto::SIGNATURE.to_string(),
+            ProfileDto::SIGNATURE.to_string(),
+            LimitsDto::SIGNATURE.to_string(),
             CapabilitiesDto::SIGNATURE.to_string(),
             SampleDto::SIGNATURE.to_string(),
             SeriesDto::SIGNATURE.to_string(),

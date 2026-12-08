@@ -3,13 +3,13 @@
 use serde::Serialize;
 use ufo_core::hal::Hardware;
 
-use crate::sysfs::SysfsRoot;
 use crate::sysfs::hwmon::{self, SysfsFans, SysfsTemperatures};
 use crate::sysfs::pci::{self, PciDisplayDevice};
 use crate::sysfs::platform_profile::{self, HandlerSelection, PlatformProfileHandler};
 use crate::sysfs::power_supply::SysfsPowerSource;
 use crate::sysfs::rapl::{self, RaplZone, SysfsRapl};
 use crate::sysfs::turbo::SysfsTurbo;
+use crate::sysfs::{SysfsRoot, read_attr};
 use ufo_core::hal::ThermalProfileControl;
 
 #[cfg(any(test, feature = "nvml"))]
@@ -18,6 +18,10 @@ use crate::gpu::{GpuDriverOpener, GuardedGpu};
 /// What was found, for diagnostics (`ufoctl doctor`) and logs.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct DiscoveryReport {
+    /// Machine model (`sys_vendor product_name`), for diagnostics.
+    pub machine: Option<String>,
+    /// Firmware power ceilings are learned per BIOS version, since an update may change them.
+    pub bios_version: Option<String>,
     pub hwmon_devices: Vec<String>,
     pub fan_source: Option<String>,
     pub cpu_temperature_source: Option<String>,
@@ -45,6 +49,13 @@ pub struct Discovery {
 pub fn discover(root: &SysfsRoot) -> Discovery {
     let mut report = DiscoveryReport::default();
     let mut hardware = Hardware::default();
+
+    let dmi = |attribute: &str| read_attr(&root.join("class/dmi/id").join(attribute)).ok();
+    report.machine = match (dmi("sys_vendor"), dmi("product_name")) {
+        (Some(vendor), Some(product)) => Some(format!("{vendor} {product}")),
+        (vendor, product) => vendor.or(product),
+    };
+    report.bios_version = dmi("bios_version");
 
     let devices = hwmon::list_devices(root);
     report.hwmon_devices = devices.iter().map(|d| d.name.clone()).collect();
@@ -202,6 +213,8 @@ mod tests {
         assert_eq!(report.rapl_zones.len(), 2);
         assert_eq!(report.display_devices.len(), 2);
         assert!(report.hwmon_devices.contains(&"dell_smm".to_owned()));
+        assert_eq!(report.machine.as_deref(), Some("Dell Inc. Dell G15 5530"));
+        assert_eq!(report.bios_version.as_deref(), Some("1.36.0"));
     }
 
     #[test]

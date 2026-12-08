@@ -234,6 +234,14 @@ clocks supported (Ampere). Readings at idle: 8.5 W, 49 °C, 210 MHz and enforced
 configured limit came back empty (`NotSupported`), matching `nvidia-smi -q -d POWER`
 ("Requested Power Limit: N/A").
 
+On 2026-12-08 the read-only daemon observed the RAPL MSR limits at **PL1 50 W / PL2 100 W** in
+`performance`, where phase 0 had recorded 60/80 W in the same profile. The firmware reprograms
+RAPL at runtime (probably the EC's Dynamic Boost balancing CPU and GPU). Consequences: the
+learned firmware ceiling is the maximum observed per BIOS version and grows as the firmware
+reveals values, and custom CPU limits may be reverted by the EC; the reconciler re-applies them
+with backoff and reports `Contended` instead of fighting. E3 should record when the EC changes
+these values.
+
 ---
 
 ## Part B — Phase 0b: write experiments

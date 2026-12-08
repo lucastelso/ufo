@@ -46,7 +46,9 @@ tests (workspace lint).
 | `/etc/ufo/safety.toml` | root, 0644 | hard limits; editable only as root, never over D-Bus |
 | `/var/lib/ufo/telemetry.db` | root, 0600 | time series (SQLite WAL) |
 | `/var/lib/ufo/profiles/*.toml` | root, 0600 | user profiles and their status |
-| `/var/lib/ufo/firmware-ceiling.toml` | root, 0600 | power ceiling learned from the firmware, per BIOS version |
+| `/var/lib/ufo/firmware-ceiling.json` | root, 0600 | power ceiling learned from the firmware, per BIOS version |
+| `/var/lib/ufo/baseline.json` | root, 0600 | firmware values captured before ufo's first write in the boot, + `boot_id` |
+| `/var/lib/ufo/last-profile.json` | root, 0600 | last profile applied, candidate for boot restore |
 | `/var/lib/ufo/experiment.json` | root, 0600 | snapshot of the running experiment + `boot_id` |
 | `/var/lib/ufo/boot-sentinel.json` | root, 0600 | boot restore sentinel |
 | `/usr/lib/systemd/system/ufod.service` | — | hardened unit |
@@ -218,6 +220,11 @@ All accepted on 2026-12-06.
   - Before restoring at boot, the daemon writes a sentinel with the `boot_id` and removes it
     after a few stable minutes. If it finds a sentinel from an earlier boot, it does not
     restore and records the event.
+  - Switching settings returns the knobs the previous ones changed, and the new ones leave
+    alone, to the firmware baseline (captured before ufo's first write in the boot), best
+    effort.
+  - After a boot that died before the sentinel was cleared, the last profile is forgotten,
+    so the next boots do not retry it either.
 - **Consequences:** an unstable profile never ends up in a boot loop.
 
 ### ADR-011 — Crash-resistant experiments
@@ -228,8 +235,13 @@ All accepted on 2026-12-06.
   - Default timeout of 30 s; without confirmation, roll back.
   - Daemon restarted within the same boot: roll back. New boot: discard the snapshot (the
     firmware is already back to its defaults) and record it.
-  - logind `PrepareForSleep(true)` with an active experiment: roll back before suspending.
-    After resume, confirmed profiles are re-applied.
+  - logind `PrepareForSleep(true)` with an active experiment: roll back before suspending,
+    while a delay inhibitor keeps the machine awake. After resume, confirmed profiles are
+    re-applied. Stopping the daemon also rolls back.
+  - Restoring values ufo itself changed (rollback, watchdog, suspend, shutdown, crash recovery)
+    is always allowed; observe-only mode only refuses new changes.
+  - A rollback that cannot restore every knob keeps the snapshot for recovery, and new
+    experiments are refused until `RestoreFirmwareDefaults` succeeds.
 - **Consequences:** no experimental value survives a crash, restart or suspend without explicit
   confirmation.
 
@@ -279,19 +291,31 @@ All accepted on 2026-12-06.
 |---|---|---|
 | `GetState() → State` | method | open |
 | `GetCapabilities() → Capabilities` | method | open |
+| `GetLimits() → Limits` | method | open |
 | `ListProfiles() → a(Profile)` | method | open |
 | `ApplyProfile(name: s)` | method | `…ufo.apply-profile` |
 | `ToggleGMode()` | method | `…ufo.apply-profile` |
 | `RestoreFirmwareDefaults()` | method | `…ufo.apply-profile` |
 | `StartExperiment(spec: ProfileSpec, timeout_s: u) → id: s` | method | `…ufo.experiment` |
+| `TryProfile(name: s, timeout_s: u) → id: s` | method | `…ufo.experiment` |
 | `ConfirmExperiment(id: s)` | method | whoever started the experiment, or `…ufo.experiment` |
 | `RevertExperiment(id: s)` | method | open (reverting is always safe) |
-| `SaveProfile(profile: Profile)` / `DeleteProfile(name: s)` | method | `…ufo.manage-profiles` |
+| `SaveProfile(name: s, spec: ProfileSpec)` / `DeleteProfile(name: s)` | method | `…ufo.manage-profiles` |
 | `SetBootValidated(name: s, value: b)` | method | `…ufo.manage-profiles` |
 | `StateChanged(State)` | signal | — |
-| `ExperimentStarted(id: s, deadline_unix: x)` / `ExperimentEnded(id: s, outcome: s, reason: s)` | signal | — |
+| `ExperimentStarted(id: s, deadline_ms: x)` / `ExperimentEnded(id: s, outcome: s, reason: s)` | signal | — |
 | `WatchdogTripped(sensor: s, temp_mc: i, sustained_s: u)` | signal | — |
 | `ExternalOverride(knob: s, expected: s, observed: s, agent: s)` | signal | — |
+
+- `timeout_s = 0` uses the policy default. `ExperimentEnded.outcome` is `confirmed` or
+  `rolled_back`, with the reason (`timeout`, `user_revert`, `watchdog`, `suspend`,
+  `shutdown`, …). `WatchdogTripped.temp_mc` is -1 when a sensor stopped reporting.
+- A draft profile cannot be applied: `TryProfile` runs it as an experiment, and confirming it
+  marks the profile `Confirmed`. Built-in firmware profiles always apply directly.
+- `Limits` carries the effective ranges (CPU PL1 range and PL2 maximum, GPU power range, clock
+  floor and maximum, minimum fan boost, experiment timeouts) or why CPU limits are unavailable.
+- Authorization is checked before the control lock is taken, because polkit may wait for a
+  password while the watchdog keeps running.
 
 ### `io.github.lucastelso.Ufo1.Telemetry`
 
