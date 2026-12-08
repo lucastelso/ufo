@@ -1,6 +1,6 @@
 //! Daemon status: why control is allowed or refused, and the latest hardware state.
 
-use ufo_core::dbus::{AgentDto, FanBoostDto, GpuStateDto, RaplLimitsDto, StateDto};
+use ufo_core::dbus::{AgentDto, FanBoostDto, GpuStateDto, RaplLimitsDto, StateDto, WatchdogDto};
 use ufo_core::power::PowerSource;
 
 use crate::actor::HardwareSnapshot;
@@ -104,6 +104,10 @@ impl Status {
                 .as_ref()
                 .map(|agents| agents.iter().map(AgentDto::from).collect())
                 .unwrap_or_default(),
+            active_profile: None,
+            experiment: None,
+            watchdog: WatchdogDto::default(),
+            contended: Vec::new(),
         }
     }
 }
