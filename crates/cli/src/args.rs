@@ -1,0 +1,192 @@
+//! Command-line interface of `ufoctl`.
+
+use std::time::Duration;
+
+use clap::{Parser, Subcommand};
+
+use crate::spec::{SpecArgs, parse_span};
+
+/// Monitor and control thermal profiles, fans and power limits through the ufo daemon.
+///
+/// ufoctl never needs root: ufod checks every change with polkit.
+#[derive(Debug, Parser)]
+#[command(name = "ufoctl", version)]
+pub struct Cli {
+    /// Print JSON instead of text.
+    #[arg(long, global = true)]
+    pub json: bool,
+    /// Talk to a development daemon on the session bus.
+    #[arg(long, global = true)]
+    pub session: bool,
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Current settings, readings and whether ufod may change anything.
+    Status,
+    /// Hardware capabilities and the ranges a request must fit.
+    Caps,
+    /// G-Mode, the firmware performance profile.
+    Gmode {
+        #[command(subcommand)]
+        action: GmodeAction,
+    },
+    /// Profile changes, experiments, watchdog trips and external overrides.
+    Events {
+        /// How far back to look.
+        #[arg(long, default_value = "24h", value_parser = parse_span)]
+        since: Duration,
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
+    },
+    /// Built-in firmware profiles and your own.
+    Profile {
+        #[command(subcommand)]
+        action: ProfileAction,
+    },
+    /// Try settings that roll back unless you confirm them in time.
+    Experiment {
+        #[command(subcommand)]
+        action: ExperimentAction,
+    },
+    /// Temperatures, power and fan speeds.
+    Telemetry {
+        #[command(subcommand)]
+        action: TelemetryAction,
+    },
+    /// Return every setting to the value the firmware had before ufo changed it.
+    RestoreDefaults,
+    /// Check the system and the daemon for common problems.
+    Doctor,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum GmodeAction {
+    /// Switch G-Mode on, or back to the previous profile.
+    Toggle,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ProfileAction {
+    List,
+    Show {
+        name: String,
+    },
+    /// Apply a built-in or confirmed profile.
+    Apply {
+        name: String,
+    },
+    /// Save a profile; it starts as a draft until a `profile try` is confirmed.
+    Save {
+        name: String,
+        #[command(flatten)]
+        spec: SpecArgs,
+    },
+    /// Try a saved profile as an experiment; confirming it marks the profile confirmed.
+    Try {
+        name: String,
+        /// Seconds before an unconfirmed try rolls back (policy default if omitted).
+        #[arg(long)]
+        timeout: Option<u32>,
+        /// Return right away instead of asking for confirmation.
+        #[arg(long)]
+        no_wait: bool,
+    },
+    Delete {
+        name: String,
+    },
+    /// Allow (or with --off forbid) restoring a confirmed profile at boot.
+    BootValidate {
+        name: String,
+        #[arg(long)]
+        off: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ExperimentAction {
+    /// Apply settings that roll back unless confirmed.
+    Start {
+        #[command(flatten)]
+        spec: SpecArgs,
+        /// Seconds before an unconfirmed experiment rolls back (policy default if omitted).
+        #[arg(long)]
+        timeout: Option<u32>,
+        /// Return right away instead of asking for confirmation.
+        #[arg(long)]
+        no_wait: bool,
+    },
+    Confirm {
+        id: String,
+    },
+    Revert {
+        id: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum TelemetryAction {
+    /// Follow the live samples.
+    Tail {
+        /// Stop after this many samples.
+        #[arg(long)]
+        count: Option<u32>,
+    },
+    /// Aggregated history of one or more metrics.
+    Query {
+        /// Metric keys, such as cpu.temp or fan.1.rpm (see `telemetry metrics`).
+        #[arg(required = true)]
+        metrics: Vec<String>,
+        #[arg(long, default_value = "1h", value_parser = parse_span)]
+        since: Duration,
+        /// raw, 1m, 5m, 15m or 1h.
+        #[arg(long, default_value = "1m")]
+        granularity: String,
+    },
+    /// Metrics recorded so far.
+    Metrics,
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::*;
+
+    #[test]
+    fn the_command_line_is_consistent() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn power_limits_come_in_pairs() {
+        assert!(Cli::try_parse_from(["ufoctl", "experiment", "start", "--pl1", "35"]).is_err());
+        let cli = Cli::try_parse_from([
+            "ufoctl",
+            "--json",
+            "experiment",
+            "start",
+            "--pl1",
+            "35",
+            "--pl2",
+            "45",
+            "--fan-boost",
+            "1=200",
+            "--fan-boost",
+            "2=150",
+            "--no-wait",
+        ])
+        .unwrap();
+        assert!(cli.json);
+        let Command::Experiment {
+            action: ExperimentAction::Start { spec, no_wait, .. },
+        } = cli.command
+        else {
+            panic!("unexpected command");
+        };
+        assert!(no_wait);
+        assert_eq!(spec.fan_boost.len(), 2);
+    }
+}
