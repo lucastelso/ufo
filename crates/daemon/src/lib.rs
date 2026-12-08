@@ -12,6 +12,8 @@ pub mod config;
 pub mod dbus;
 pub mod logging;
 pub mod notify;
+pub mod persist;
+pub mod profiles;
 pub mod sampling;
 pub mod service;
 pub mod status;

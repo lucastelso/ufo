@@ -1,0 +1,169 @@
+//! Daemon state files under the state directory (`/var/lib/ufo`), written atomically: a
+//! temporary file with mode 0600, `fsync`, `rename`, then `fsync` of the directory, so a crash
+//! leaves either the old or the new contents.
+
+use std::collections::BTreeMap;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+
+use anyhow::Context;
+use serde::Deserialize;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use ufo_core::power::CpuPowerLimits;
+use ufo_core::profile::ProfileName;
+
+use crate::transaction::KnobSnapshot;
+
+pub fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path without a file name"))?;
+    let temporary = dir.join(format!(".{name}.tmp"));
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&temporary)?;
+    file.write_all(contents)?;
+    file.sync_all()?;
+    fs::rename(&temporary, path)?;
+    File::open(dir)?.sync_all()
+}
+
+pub fn read_json<T: DeserializeOwned>(path: &Path) -> anyhow::Result<Option<T>> {
+    match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .with_context(|| format!("invalid state file {}", path.display())),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("cannot read {}", path.display())),
+    }
+}
+
+pub fn write_json<T: Serialize>(path: &Path, value: &T) -> anyhow::Result<()> {
+    let bytes = serde_json::to_vec_pretty(value)?;
+    write_atomic(path, &bytes).with_context(|| format!("cannot write {}", path.display()))
+}
+
+pub fn remove(path: &Path) -> anyhow::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            Err(error).with_context(|| format!("cannot remove {}", path.display()))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// `/proc/sys/kernel/random/boot_id`, which changes on every boot.
+pub fn read_boot_id(path: &Path) -> anyhow::Result<String> {
+    Ok(fs::read_to_string(path)
+        .with_context(|| format!("cannot read the boot id from {}", path.display()))?
+        .trim()
+        .to_owned())
+}
+
+/// Knob values the firmware had before ufo first wrote anything during a boot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Baseline {
+    pub boot_id: String,
+    pub snapshot: KnobSnapshot,
+}
+
+/// Last profile applied, restored at boot if it is boot-validated.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastProfile {
+    pub profile: ProfileName,
+}
+
+/// Highest CPU limits the firmware itself programmed, per BIOS version (ADR-005).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct FirmwareCeilings {
+    pub by_bios: BTreeMap<String, CpuPowerLimits>,
+}
+
+#[derive(Debug, Clone)]
+pub struct StateFiles {
+    dir: PathBuf,
+}
+
+impl StateFiles {
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Self { dir: dir.into() }
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub fn experiment(&self) -> PathBuf {
+        self.dir.join("experiment.json")
+    }
+
+    pub fn boot_sentinel(&self) -> PathBuf {
+        self.dir.join("boot-sentinel.json")
+    }
+
+    pub fn baseline(&self) -> PathBuf {
+        self.dir.join("baseline.json")
+    }
+
+    pub fn last_profile(&self) -> PathBuf {
+        self.dir.join("last-profile.json")
+    }
+
+    pub fn firmware_ceilings(&self) -> PathBuf {
+        self.dir.join("firmware-ceiling.json")
+    }
+
+    pub fn profiles(&self) -> PathBuf {
+        self.dir.join("profiles")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    #[test]
+    fn atomic_writes_are_private_and_replace_the_old_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.json");
+        write_json(&path, &vec![1, 2]).unwrap();
+        write_json(&path, &vec![3]).unwrap();
+        assert_eq!(read_json::<Vec<u8>>(&path).unwrap(), Some(vec![3]));
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        let leftovers: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
+        assert_eq!(leftovers.len(), 1, "no temporary file is left behind");
+    }
+
+    #[test]
+    fn missing_files_read_as_none_and_corrupt_ones_as_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("experiment.json");
+        assert_eq!(read_json::<Baseline>(&path).unwrap(), None);
+        fs::write(&path, "{not json").unwrap();
+        assert!(read_json::<Baseline>(&path).is_err());
+        remove(&path).unwrap();
+        remove(&path).unwrap();
+    }
+
+    #[test]
+    fn boot_id_is_trimmed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("boot_id");
+        fs::write(&path, "4f1c2b4e-0000-4000-8000-000000000001\n").unwrap();
+        assert_eq!(
+            read_boot_id(&path).unwrap(),
+            "4f1c2b4e-0000-4000-8000-000000000001"
+        );
+    }
+}
