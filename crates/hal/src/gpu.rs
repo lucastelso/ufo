@@ -141,15 +141,22 @@ impl<O: GpuDriverOpener> GpuControl for GuardedGpu<O> {
     fn set_power_limit(&mut self, limit: Watts) -> Result<(), HalError> {
         let driver = self.driver_mut()?;
         driver.set_power_limit(limit)?;
-        let read = driver.power_limit()?;
-        if read != limit {
-            return Err(HalError::ReadbackMismatch {
+        match driver.power_limit() {
+            Ok(read) if read == limit => Ok(()),
+            Ok(read) => Err(HalError::ReadbackMismatch {
                 knob: Knob::GpuPowerLimit.to_string(),
                 written: limit.to_string(),
                 read: read.to_string(),
-            });
+            }),
+            // The RTX 3050 Laptop reports its constraints but not the configured limit
+            // ("Requested Power Limit: N/A"). Failing here would hide a write that may have
+            // taken effect, so it is accepted unverified, like locked clocks.
+            Err(HalError::NotSupported(reason)) => {
+                tracing::warn!(%limit, %reason, "GPU power limit set but cannot be read back");
+                Ok(())
+            }
+            Err(error) => Err(error),
         }
-        Ok(())
     }
 
     /// NVML has no getter for locked clocks, so this write cannot be read back.
@@ -389,6 +396,21 @@ mod tests {
                 written: "50 W".to_owned(),
                 read: "60 W".to_owned(),
             })
+        );
+    }
+
+    #[test]
+    fn unreadable_power_limit_is_accepted_unverified() {
+        let (_fixture, fake, mut gpu) = setup();
+        fake.state().power_limit_unreadable = true;
+        assert_eq!(gpu.read().unwrap().power_limit, None);
+        gpu.set_power_limit(w(60)).unwrap();
+        let state = fake.state();
+        assert_eq!(state.power_limit, Some(w(60)));
+        assert!(
+            state
+                .driver_calls
+                .ends_with(&["set_power_limit", "power_limit"])
         );
     }
 
