@@ -7,13 +7,19 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Wire types of the D-Bus API, shared by the daemon, the CLI and the GUI.
+dbus = ["dep:zbus"]
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 toml = "1"
+zbus = { version = "6", default-features = false, features = ["option-as-array"], optional = true }
 
 [dev-dependencies]
 proptest = "1"
 
 [lints]
 workspace = true
+
