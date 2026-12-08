@@ -6,9 +6,11 @@
 mod error;
 mod metric;
 mod ring;
+mod store;
 mod time;
 
 pub use error::TelemetryError;
 pub use metric::{Metric, MetricKey, Reading, Sample, Unit};
 pub use ring::RingBuffer;
+pub use store::Store;
 pub use time::Timestamp;

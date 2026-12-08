@@ -48,6 +48,11 @@ impl Timestamp {
     pub fn saturating_add(self, duration: Duration) -> Timestamp {
         Timestamp(self.0.saturating_add(duration_millis(duration)))
     }
+
+    /// Start of the epoch-aligned bucket of width `width_ms` containing `self`.
+    pub(crate) fn floor_to(self, width_ms: i64) -> Timestamp {
+        Timestamp(self.0 - self.0 % width_ms)
+    }
 }
 
 pub(crate) fn duration_millis(duration: Duration) -> i64 {
@@ -100,5 +105,7 @@ mod tests {
             ts.saturating_add(Duration::from_secs(5)).as_millis(),
             15_000
         );
+        let ts = Timestamp::from_millis(125_999).unwrap();
+        assert_eq!(ts.floor_to(60_000).as_millis(), 120_000);
     }
 }
