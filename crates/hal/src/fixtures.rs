@@ -210,6 +210,14 @@ impl SysfsFixture {
     }
 
     fn populate_g15_5530(&self, indices: G15HwmonIndices) -> io::Result<()> {
+        self.write_all(
+            "class/dmi/id",
+            &[
+                ("sys_vendor", "Dell Inc."),
+                ("product_name", "Dell G15 5530"),
+                ("bios_version", "1.36.0"),
+            ],
+        )?;
         self.add_hwmon(
             indices.alienware_wmi,
             ALIENWARE_WMI_DEVICE,
