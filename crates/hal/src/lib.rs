@@ -8,6 +8,9 @@
 pub mod discovery;
 pub mod sysfs;
 
+#[cfg(any(test, feature = "nvml"))]
+mod gpu;
+
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixtures;
 #[cfg(any(test, feature = "test-support"))]
