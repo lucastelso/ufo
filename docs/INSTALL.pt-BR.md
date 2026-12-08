@@ -1,0 +1,183 @@
+# Instalando o ufo e validando no hardware
+
+[English](INSTALL.md) | **Português (Brasil)**
+
+Enquanto os pacotes `.rpm` e `.deb` não existem, o ufo é instalado à mão. Todos os passos
+abaixo são reversíveis; a seção 5 explica como voltar ao AWCC.
+
+## 1. Compilar
+
+```sh
+cargo build --release -p ufo-daemon -p ufo-cli
+```
+
+## 2. Instalar
+
+Os binários vão para `/usr/local/bin`; um drop-in aponta a unit para eles. O polkit lê ações
+apenas de `/usr/share/polkit-1/actions`.
+
+```sh
+sudo install -Dm755 target/release/ufod   /usr/local/bin/ufod
+sudo install -Dm755 target/release/ufoctl /usr/local/bin/ufoctl
+sudo install -Dm644 packaging/systemd/ufod.service /etc/systemd/system/ufod.service
+sudo mkdir -p /etc/systemd/system/ufod.service.d
+printf '[Service]\nExecStart=\nExecStart=/usr/local/bin/ufod\n' \
+  | sudo tee /etc/systemd/system/ufod.service.d/local.conf
+sudo install -Dm644 packaging/polkit/io.github.lucastelso.Ufo1.conf \
+  /etc/dbus-1/system.d/io.github.lucastelso.Ufo1.conf
+sudo install -Dm644 packaging/polkit/io.github.lucastelso.ufo.policy \
+  /usr/share/polkit-1/actions/io.github.lucastelso.ufo.policy
+sudo install -Dm644 packaging/config/safety.toml /etc/ufo/safety.toml
+sudo restorecon -R /usr/local/bin/ufod /usr/local/bin/ufoctl /etc/systemd/system/ufod.service* \
+  /etc/dbus-1/system.d/io.github.lucastelso.Ufo1.conf /etc/ufo \
+  /usr/share/polkit-1/actions/io.github.lucastelso.ufo.policy
+sudo systemctl daemon-reload
+sudo systemctl reload dbus
+```
+
+O `/etc/ufo/safety.toml` guarda os limites rígidos; ele só é lido na partida, então reinicie o
+ufod depois de editá-lo. Um arquivo inválido mantém o ufod em observe-only.
+
+## 3. Migrar do AWCC
+
+O ufod se recusa a escrever enquanto o `awccd` roda, porque o AWCC escreve no mesmo hardware via
+`acpi_call`. O ufo não precisa de nenhum dos dois.
+
+```sh
+sudo systemctl disable --now awccd
+sudo modprobe -r acpi_call
+sudo mv /etc/modules-load.d/acpi_call.conf /etc/modules-load.d/acpi_call.conf.disabled
+```
+
+Opcional: o perfil `throughput-performance` do tuned (escolhido pelo modo de energia
+"desempenho" do desktop) mantém `min_perf_pct=100`, e a CPU nunca desacelera. O `ufoctl doctor`
+avisa sobre isso; um modo de energia equilibrado baixa as temperaturas em idle.
+
+## 4. Iniciar
+
+```sh
+sudo systemctl enable --now ufod
+ufoctl doctor
+ufoctl status
+journalctl -u ufod -b
+```
+
+O `ufoctl status` deve dizer `control allowed`. Caso contrário, ele lista por que o ufod
+continua em observe-only.
+
+## 5. Voltar ao AWCC
+
+```sh
+sudo systemctl disable --now ufod
+sudo mv /etc/modules-load.d/acpi_call.conf.disabled /etc/modules-load.d/acpi_call.conf
+sudo modprobe acpi_call
+sudo systemctl enable --now awccd
+```
+
+Parar o ufod faz rollback de um experimento em andamento antes. Reinicie a máquina para ter
+certeza de que os valores do firmware voltaram.
+
+## 6. Validação no hardware
+
+Rode os passos em ordem e guarde as saídas; elas completam o inventário de hardware. Se a CPU
+passar de 90 °C ou a GPU de 85 °C fora do passo 6.3, pare com `ufoctl restore-defaults`.
+
+### 6.1 Inventário e leituras
+
+```sh
+ufoctl doctor
+ufoctl caps
+ufoctl telemetry tail --count 10
+sensors; nvidia-smi --query-gpu=power.draw,temperature.gpu,clocks.gr --format=csv
+```
+
+Esperado: as capabilities batem com o `HARDWARE_DISCOVERY.pt-BR.md`, as leituras concordam com o
+`sensors` e o `nvidia-smi`, e o `cpu.power` agora aparece (o root consegue ler o contador de
+energia do RAPL).
+
+### 6.2 Limites da CPU voltam sem confirmação
+
+```sh
+ufoctl experiment start --pl1 35 --pl2 45 --timeout 30 --no-wait
+cat /sys/class/powercap/intel-rapl:0/constraint_{0,1}_power_limit_uw   # 35000000, 45000000
+sleep 35
+cat /sys/class/powercap/intel-rapl:0/constraint_{0,1}_power_limit_uw   # valores anteriores
+ufoctl events --since 5m
+```
+
+Esperado: os valores mudam, voltam depois de 30 s e os eventos mostram `rolled back: timeout`.
+Se o firmware reescrever os limites durante os 30 s, os eventos mostram `external_override`.
+
+### 6.3 Watchdog térmico
+
+Abaixe o limiar da CPU temporariamente e carregue a CPU com ajustes custom
+(`sudo dnf install stress-ng`, se precisar):
+
+```sh
+sudo sed -i 's/^cpu_critical_c = .*/cpu_critical_c = 70.0/' /etc/ufo/safety.toml
+sudo systemctl restart ufod
+ufoctl experiment start --pl1 45 --pl2 60 --timeout 120 --no-wait
+stress-ng --cpu 0 --timeout 60s
+ufoctl events --since 5m
+sudo install -m644 packaging/config/safety.toml /etc/ufo/safety.toml
+sudo systemctl restart ufod
+```
+
+Esperado: depois de 10 s a 70 °C ou mais, `watchdog_tripped`, o experimento revertido
+(`watchdog`) e o perfil de volta ao `balanced`; o `ufoctl status` mostra o cooldown.
+
+### 6.4 Reconciliação ao trocar AC/bateria
+
+```sh
+ufoctl experiment start --pl1 40 --pl2 60          # responda y para manter
+# desconecte o carregador, espere 15 s, reconecte, espere 15 s
+ufoctl events --since 5m
+ufoctl status
+```
+
+Esperado: eventos `external_override` seguidos dos limites reaplicados, ou `contended` se o
+firmware insistir em revertê-los. Desfaça com `ufoctl restore-defaults`.
+
+### 6.5 GPU sob carga
+
+```sh
+ufoctl experiment start --gpu-power 60 --gpu-clocks 300-1200 --timeout 120 --no-wait
+# inicie uma carga na GPU (um jogo ou benchmark na GPU NVIDIA) e acompanhe:
+nvidia-smi --query-gpu=power.draw,enforced.power.limit,clocks.gr --format=csv -l 1
+ufoctl events --since 5m
+```
+
+Esperado: o clock fica em 1200 MHz ou menos. Se o power limit não for aceito, o daemon registra
+que os locked clocks garantem o alvo (`journalctl -u ufod -b`).
+
+### 6.6 Suspensão
+
+```sh
+ufoctl experiment start --pl1 35 --pl2 45 --timeout 120 --no-wait
+systemctl suspend
+# depois de voltar:
+ufoctl events --since 5m          # rolled back: suspend
+```
+
+### 6.7 Reinício
+
+```sh
+ufoctl profile save frio --pl1 40 --pl2 60
+ufoctl profile try frio           # responda y
+sudo reboot                       # só confirmado: não é restaurado
+ufoctl events --since 10m
+ufoctl profile boot-validate frio
+sudo reboot                       # validado para boot: é restaurado
+ufoctl status
+```
+
+### 6.8 Sistema
+
+```sh
+systemd-analyze security ufod.service
+sudo ausearch -m avc -ts boot | grep -i ufo
+ps -o rss,pcpu,cmd -C ufod
+```
+
+Esperado: nível de exposição por volta de 1,3 (é 1,3 na análise offline), nenhuma negação do
+SELinux, RSS abaixo de uns 20 MB e CPU abaixo de 0,5 %.

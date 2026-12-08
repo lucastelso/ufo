@@ -72,5 +72,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ask whether to keep the settings before the deadline. `doctor` reports the daemon state,
   kernel modules, platform-profile handlers, the tuned CPU frequency floor, NVML and
   conflicting services. It refuses to run as root.
+- Packaging: hardened `ufod.service` (exposure 1.3 in `systemd-analyze security`), polkit
+  actions, system bus policy, D-Bus activation file and the default `/etc/ufo/safety.toml`,
+  checked against the code by tests; `docs/INSTALL.md` with manual installation, migration
+  from AWCC and the validation steps on the hardware.
 - Bilingual documentation: English by default, with a Portuguese (pt-BR) version alongside
   each document.

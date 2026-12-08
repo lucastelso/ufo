@@ -32,6 +32,9 @@ Dell G-Series / Alienware no Linux.
 
 ## Uso
 
+Instalação, migração do AWCC e validação no hardware:
+[docs/INSTALL.pt-BR.md](docs/INSTALL.pt-BR.md).
+
 O `ufoctl` roda como seu usuário; o ufod consulta o polkit quando uma mudança exige autorização.
 
 ```sh
