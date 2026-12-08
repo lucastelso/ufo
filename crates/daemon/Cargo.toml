@@ -17,6 +17,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
+futures-util = { version = "0.3", default-features = false }
 clap = { version = "4", features = ["derive"] }
 sd-notify = "0.5"
 serde = { version = "1.0.229", features = ["derive"] }
@@ -32,7 +33,6 @@ zbus = { version = "6", default-features = false, features = ["tokio", "service"
 zbus_polkit = { version = "7", default-features = false, features = ["tokio"] }
 
 [dev-dependencies]
-futures-util = { version = "0.3", default-features = false }
 tempfile = "3"
 ufo-hal = { workspace = true, features = ["test-support"] }
 

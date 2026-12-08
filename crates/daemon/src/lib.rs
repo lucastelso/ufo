@@ -13,6 +13,7 @@ pub mod config;
 pub mod control;
 pub mod dbus;
 pub mod logging;
+pub mod logind;
 pub mod notify;
 pub mod persist;
 pub mod profiles;

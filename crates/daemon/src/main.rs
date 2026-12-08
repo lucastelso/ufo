@@ -13,7 +13,7 @@ use ufo_daemon::config::load_policy;
 use ufo_daemon::control::ControlConfig;
 use ufo_daemon::persist::{StateFiles, read_boot_id};
 use ufo_daemon::status::Status;
-use ufo_daemon::{Daemon, DaemonConfig, Services, logging, notify};
+use ufo_daemon::{Daemon, DaemonConfig, Services, logging, logind, notify};
 use ufo_hal::{SysfsRoot, discover};
 use ufo_telemetry::{Store, Telemetry};
 use zbus::Connection;
@@ -141,6 +141,9 @@ async fn run(args: Args) -> anyhow::Result<()> {
     };
 
     let daemon = Daemon::start(connection.clone(), services, DaemonConfig::default()).await?;
+    if let Ok(system) = system {
+        tokio::spawn(logind::watch_sleep(daemon.clone(), system));
+    }
     connection
         .request_name(BUS_NAME)
         .await
