@@ -1,5 +1,5 @@
-//! The daemon service: wires the hardware actor, telemetry and the D-Bus interfaces, and runs
-//! the periodic tasks.
+//! The daemon service: wires the hardware actor, telemetry, control and the D-Bus interfaces,
+//! and runs the periodic tasks.
 
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
@@ -7,13 +7,15 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::Context;
 use tokio::time::{MissedTickBehavior, interval, interval_at};
-use ufo_core::dbus::{OBJECT_PATH, StateDto};
+use ufo_core::dbus::{OBJECT_PATH, StateDto, WatchdogDto};
 use ufo_telemetry::{Event, EventKind, MaintenanceReport, Telemetry, Timestamp};
 use zbus::Connection;
 use zbus::object_server::SignalEmitter;
 
 use crate::actor::{HardwareHandle, HardwareSnapshot};
 use crate::agents::AgentDetector;
+use crate::authz::Authorizer;
+use crate::control::{Control, ControlConfig, ControlView};
 use crate::dbus::{ManagerIface, TelemetryIface};
 use crate::notify;
 use crate::sampling::{sample_dto, to_sample};
@@ -41,11 +43,24 @@ impl Default for DaemonConfig {
     }
 }
 
+/// Everything the daemon is built from.
+pub struct Services {
+    pub hardware: HardwareHandle,
+    pub telemetry: Telemetry,
+    pub detector: AgentDetector,
+    pub authorizer: Authorizer,
+    pub status: Status,
+    pub control: ControlConfig,
+}
+
 pub(crate) struct Inner {
     pub(crate) hardware: HardwareHandle,
     pub(crate) config: DaemonConfig,
-    telemetry: Mutex<Telemetry>,
+    pub(crate) authorizer: Authorizer,
+    pub(crate) control: tokio::sync::Mutex<Control>,
+    telemetry: Arc<Mutex<Telemetry>>,
     status: RwLock<Status>,
+    view: Mutex<ControlView>,
     detector: AgentDetector,
     connection: Connection,
     last_state: Mutex<Option<StateDto>>,
@@ -61,7 +76,7 @@ impl Inner {
         lock(&self.telemetry)
     }
 
-    fn status(&self) -> RwLockReadGuard<'_, Status> {
+    pub(crate) fn status(&self) -> RwLockReadGuard<'_, Status> {
         self.status.read().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -69,8 +84,68 @@ impl Inner {
         self.status.write().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub(crate) fn view_mut(&self) -> MutexGuard<'_, ControlView> {
+        lock(&self.view)
+    }
+
     pub(crate) fn state_dto(&self) -> StateDto {
-        self.status().to_dto()
+        let mut state = self.status().to_dto();
+        let view = lock(&self.view).clone();
+        let cooldown = view
+            .cooldown_until
+            .map(|until| until.saturating_duration_since(Instant::now()))
+            .unwrap_or_default();
+        state.active_profile = view.active;
+        state.experiment = view.experiment;
+        state.watchdog = WatchdogDto {
+            armed: view.watchdog_armed,
+            cooldown_s: u32::try_from(cooldown.as_secs()).unwrap_or(u32::MAX),
+        };
+        state.contended = view.contended;
+        state
+    }
+
+    pub(crate) fn emitter(&self) -> anyhow::Result<SignalEmitter<'static>> {
+        SignalEmitter::new(&self.connection, OBJECT_PATH).context("invalid object path")
+    }
+
+    /// Emits `StateChanged` when the state differs from the last one published.
+    pub(crate) async fn publish_state(&self) {
+        let state = self.state_dto();
+        {
+            let mut last = lock(&self.last_state);
+            if last.as_ref() == Some(&state) {
+                return;
+            }
+            *last = Some(state.clone());
+        }
+        let result = match self.emitter() {
+            Ok(emitter) => ManagerIface::state_changed(&emitter, state)
+                .await
+                .context("cannot emit the StateChanged signal"),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = result {
+            tracing::warn!("state not published: {error:#}");
+        }
+    }
+
+    /// Logs the event and stores it in the telemetry database right away.
+    pub(crate) async fn record_event(&self, kind: EventKind, detail: String) {
+        tracing::info!("event {kind}: {detail}");
+        let telemetry = Arc::clone(&self.telemetry);
+        let result = tokio::task::spawn_blocking(move || {
+            let ts = Timestamp::from_system_time(SystemTime::now())?;
+            lock(&telemetry)
+                .store_mut()
+                .record_event(&Event::new(ts, kind, detail))
+        })
+        .await;
+        match result {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::warn!("event not stored: {error}"),
+            Err(error) => tracing::warn!("event task failed: {error}"),
+        }
     }
 }
 
@@ -80,22 +155,25 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    /// Exports the interfaces on `connection`. The caller requests the bus name afterwards, so
-    /// clients never see the name before the objects exist.
+    /// Exports the interfaces on `connection`, checks for conflicting services and runs the
+    /// startup part of control (crash recovery, firmware baseline, boot restore). The caller
+    /// requests the bus name afterwards, so clients never see the name before the objects
+    /// exist.
     pub async fn start(
         connection: Connection,
-        hardware: HardwareHandle,
-        telemetry: Telemetry,
-        detector: AgentDetector,
-        status: Status,
+        services: Services,
         config: DaemonConfig,
     ) -> anyhow::Result<Self> {
+        let control = Control::new(services.control)?;
         let inner = Arc::new(Inner {
-            hardware,
+            hardware: services.hardware,
             config,
-            telemetry: Mutex::new(telemetry),
-            status: RwLock::new(status),
-            detector,
+            authorizer: services.authorizer,
+            control: tokio::sync::Mutex::new(control),
+            telemetry: Arc::new(Mutex::new(services.telemetry)),
+            status: RwLock::new(services.status),
+            view: Mutex::new(ControlView::default()),
+            detector: services.detector,
             connection: connection.clone(),
             last_state: Mutex::new(None),
             last_sample: Mutex::new(None),
@@ -120,13 +198,16 @@ impl Daemon {
             .await
             .context("cannot export the Telemetry interface")?;
         let daemon = Self { inner };
-        daemon.refresh_agents().await;
         daemon
+            .inner
             .record_event(
                 EventKind::DaemonStarted,
                 format!("ufod {}", env!("CARGO_PKG_VERSION")),
             )
             .await;
+        daemon.refresh_agents().await;
+        daemon.inner.initialize_control().await;
+        daemon.inner.publish_state().await;
         Ok(daemon)
     }
 
@@ -134,7 +215,8 @@ impl Daemon {
         self.inner.state_dto()
     }
 
-    /// Reads the hardware once, records the sample and emits the D-Bus signals.
+    /// Reads the hardware once, records the sample, runs the control tick (watchdog,
+    /// experiment deadline, reconciliation) and emits the D-Bus signals.
     pub async fn sample_once(&self) -> anyhow::Result<()> {
         let snapshot = self.inner.hardware.snapshot().await?;
         let ts = Timestamp::from_system_time(SystemTime::now())?;
@@ -147,9 +229,8 @@ impl Daemon {
         self.inner.telemetry().record(sample);
         *lock(&self.inner.last_sample) = Some(Instant::now());
 
-        let emitter = self.emitter()?;
         TelemetryIface::sample(
-            &emitter,
+            &self.inner.emitter()?,
             dto.ts_ms,
             dto.values,
             &dto.profile,
@@ -157,41 +238,26 @@ impl Daemon {
         )
         .await
         .context("cannot emit the Sample signal")?;
-        self.publish_state().await
+        self.inner.control_tick(&snapshot).await;
+        self.inner.publish_state().await;
+        Ok(())
     }
 
     async fn record_observed_changes(&self, before: &HardwareSnapshot, after: &HardwareSnapshot) {
         if let (Some(from), Some(to)) = (before.thermal_profile, after.thermal_profile)
             && from != to
         {
-            self.record_event(EventKind::ThermalProfileChanged, format!("{from} → {to}"))
+            self.inner
+                .record_event(EventKind::ThermalProfileChanged, format!("{from} → {to}"))
                 .await;
         }
         if let (Some(from), Some(to)) = (before.power_source, after.power_source)
             && from != to
         {
-            self.record_event(EventKind::PowerSourceChanged, format!("{from} → {to}"))
+            self.inner
+                .record_event(EventKind::PowerSourceChanged, format!("{from} → {to}"))
                 .await;
         }
-    }
-
-    /// Emits `StateChanged` when the state differs from the last one published.
-    async fn publish_state(&self) -> anyhow::Result<()> {
-        let state = self.inner.state_dto();
-        {
-            let mut last = lock(&self.inner.last_state);
-            if last.as_ref() == Some(&state) {
-                return Ok(());
-            }
-            *last = Some(state.clone());
-        }
-        ManagerIface::state_changed(&self.emitter()?, state)
-            .await
-            .context("cannot emit the StateChanged signal")
-    }
-
-    fn emitter(&self) -> anyhow::Result<SignalEmitter<'static>> {
-        SignalEmitter::new(&self.inner.connection, OBJECT_PATH).context("invalid object path")
     }
 
     /// Checks for conflicting services; an unknown answer keeps the daemon observe-only.
@@ -214,27 +280,14 @@ impl Daemon {
                 tracing::info!("observe-only: {}", reasons.join("; "));
             }
         }
-        if let Err(error) = self.publish_state().await {
-            tracing::warn!("state not published: {error:#}");
-        }
+        self.inner.publish_state().await;
     }
 
-    pub async fn record_event(&self, kind: EventKind, detail: String) {
-        tracing::info!("event {kind}: {detail}");
-        let inner = Arc::clone(&self.inner);
-        let result = tokio::task::spawn_blocking(move || {
-            let ts = Timestamp::from_system_time(SystemTime::now())?;
-            inner
-                .telemetry()
-                .store_mut()
-                .record_event(&Event::new(ts, kind, detail))
-        })
-        .await;
-        match result {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => tracing::warn!("event not stored: {error}"),
-            Err(error) => tracing::warn!("event task failed: {error}"),
-        }
+    /// logind `PrepareForSleep`: experiments are rolled back before suspending, and the
+    /// active settings are re-applied after resuming.
+    pub async fn on_prepare_for_sleep(&self, start: bool) {
+        self.inner.on_prepare_for_sleep(start).await;
+        self.inner.publish_state().await;
     }
 
     pub async fn flush(&self) -> anyhow::Result<usize> {
@@ -255,7 +308,8 @@ impl Daemon {
         lock(&self.inner.last_sample).is_some_and(|at| at.elapsed() <= limit)
     }
 
-    /// Runs the periodic tasks until `shutdown` completes, then flushes telemetry.
+    /// Runs the periodic tasks until `shutdown` completes, then rolls back any experiment and
+    /// flushes telemetry.
     pub async fn run(&self, shutdown: impl Future<Output = ()>) -> anyhow::Result<()> {
         let config = self.inner.config;
         let later = |period: Duration| {
@@ -301,6 +355,7 @@ impl Daemon {
         }
 
         notify::stopping();
+        self.inner.shutdown_control().await;
         match self.flush().await {
             Ok(written) => tracing::info!("stopping; {written} telemetry values flushed"),
             Err(error) => tracing::warn!("final telemetry flush failed: {error:#}"),

@@ -7,11 +7,15 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use ufo_core::dbus::{
-    CapabilitiesDto, EventDto, MetricDto, MetricValueDto, SampleDto, SeriesDto, StateDto,
+    CapabilitiesDto, EventDto, LimitsDto, MetricDto, MetricValueDto, ProfileDto, ProfileSpecDto,
+    SampleDto, SeriesDto, StateDto,
 };
+use ufo_core::profile::ProfileSpec;
 use ufo_telemetry::{Granularity, MetricKey, TelemetryError, Timestamp};
+use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
 
+use crate::authz::Action;
 use crate::sampling::{event_dto, metric_dto, sample_dto, series_dto};
 use crate::service::Inner;
 
@@ -72,8 +76,170 @@ impl ManagerIface {
         Ok((CapabilitiesDto::from(&capabilities),))
     }
 
+    async fn list_profiles(&self) -> Result<Vec<ProfileDto>, UfoError> {
+        self.inner.list_profiles().await
+    }
+
+    /// Ranges a request must fit: hardware ∩ safety policy ∩ learned firmware ceiling.
+    async fn get_limits(&self) -> Result<(LimitsDto,), UfoError> {
+        Ok((self.inner.limits().await?,))
+    }
+
+    /// Applies a built-in or confirmed profile.
+    async fn apply_profile(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        name: String,
+    ) -> Result<(), UfoError> {
+        self.authorize(&header, Action::ApplyProfile).await?;
+        self.inner.apply_profile(&name).await
+    }
+
+    #[zbus(name = "ToggleGMode")]
+    async fn toggle_gmode(&self, #[zbus(header)] header: Header<'_>) -> Result<(), UfoError> {
+        self.authorize(&header, Action::ApplyProfile).await?;
+        self.inner.toggle_gmode().await
+    }
+
+    async fn restore_firmware_defaults(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+    ) -> Result<(), UfoError> {
+        self.authorize(&header, Action::ApplyProfile).await?;
+        self.inner.restore_firmware_defaults().await
+    }
+
+    /// Applies `spec` until confirmed; without confirmation it is rolled back after
+    /// `timeout_s` seconds (0 for the policy default). Returns the experiment id.
+    async fn start_experiment(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        spec: ProfileSpecDto,
+        timeout_s: u32,
+    ) -> Result<String, UfoError> {
+        let spec = ProfileSpec::try_from(spec).map_err(|e| UfoError::InvalidArgs(e.to_string()))?;
+        self.authorize(&header, Action::Experiment).await?;
+        self.inner
+            .start_experiment(spec, timeout_s, sender(&header))
+            .await
+    }
+
+    /// Runs a saved profile as an experiment; confirming it marks the profile confirmed.
+    async fn try_profile(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        name: String,
+        timeout_s: u32,
+    ) -> Result<String, UfoError> {
+        self.authorize(&header, Action::Experiment).await?;
+        self.inner
+            .try_profile(&name, timeout_s, sender(&header))
+            .await
+    }
+
+    /// The caller that started the experiment may confirm it; anyone else needs the
+    /// experiment action.
+    async fn confirm_experiment(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        id: String,
+    ) -> Result<(), UfoError> {
+        let owner = self.inner.experiment_owner(&id).await?;
+        if owner.is_none() || owner != sender(&header) {
+            self.authorize(&header, Action::Experiment).await?;
+        }
+        self.inner.confirm_experiment(&id).await
+    }
+
+    /// Open to every caller: reverting only restores the previous values.
+    async fn revert_experiment(&self, id: String) -> Result<(), UfoError> {
+        self.inner.revert_experiment(&id).await
+    }
+
+    async fn save_profile(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        name: String,
+        spec: ProfileSpecDto,
+    ) -> Result<(), UfoError> {
+        let spec = ProfileSpec::try_from(spec).map_err(|e| UfoError::InvalidArgs(e.to_string()))?;
+        self.authorize(&header, Action::ManageProfiles).await?;
+        self.inner.save_profile(&name, spec).await
+    }
+
+    async fn delete_profile(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        name: String,
+    ) -> Result<(), UfoError> {
+        self.authorize(&header, Action::ManageProfiles).await?;
+        self.inner.delete_profile(&name).await
+    }
+
+    async fn set_boot_validated(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        name: String,
+        value: bool,
+    ) -> Result<(), UfoError> {
+        self.authorize(&header, Action::ManageProfiles).await?;
+        self.inner.set_boot_validated(&name, value).await
+    }
+
     #[zbus(signal)]
     pub async fn state_changed(emitter: &SignalEmitter<'_>, state: StateDto) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    pub async fn experiment_started(
+        emitter: &SignalEmitter<'_>,
+        id: &str,
+        deadline_ms: i64,
+    ) -> zbus::Result<()>;
+
+    /// `outcome` is `confirmed` or `rolled_back`; `reason` explains a rollback.
+    #[zbus(signal)]
+    pub async fn experiment_ended(
+        emitter: &SignalEmitter<'_>,
+        id: &str,
+        outcome: &str,
+        reason: &str,
+    ) -> zbus::Result<()>;
+
+    /// `temp_mc` is -1 when the trip was caused by a sensor that stopped reporting.
+    #[zbus(signal)]
+    pub async fn watchdog_tripped(
+        emitter: &SignalEmitter<'_>,
+        sensor: &str,
+        temp_mc: i32,
+        sustained_s: u32,
+    ) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    pub async fn external_override(
+        emitter: &SignalEmitter<'_>,
+        knob: &str,
+        expected: &str,
+        observed: &str,
+        agent: &str,
+    ) -> zbus::Result<()>;
+}
+
+impl ManagerIface {
+    async fn authorize(&self, header: &Header<'_>, action: Action) -> Result<(), UfoError> {
+        let result = self.inner.authorizer.check(header, action).await;
+        if let Err(error) = &result {
+            tracing::info!(
+                "{} denied to {}: {error}",
+                action.id(),
+                sender(header).unwrap_or_else(|| "an unknown caller".to_owned())
+            );
+        }
+        result
+    }
+}
+
+fn sender(header: &Header<'_>) -> Option<String> {
+    header.sender().map(ToString::to_string)
 }
 
 pub struct TelemetryIface {

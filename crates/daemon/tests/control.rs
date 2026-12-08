@@ -1,0 +1,501 @@
+//! Control over D-Bus against the mock HAL: experiments and their rollback paths, the thermal
+//! watchdog, reconciliation, crash recovery, boot restore, authorization and limits.
+#![cfg(test)]
+
+mod common;
+
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::time::Duration;
+
+use common::{BOOT_A, BOOT_B, BOOT_C, Harness, Options, awccd, error_name, next, start};
+use tokio::sync::oneshot;
+use ufo_core::dbus::{CpuLimitsDto, FanBoostDto, ProfileSpecDto};
+use ufo_core::hal::HalError;
+use ufo_core::power::RaplZoneLimits;
+use ufo_core::reconcile::Knob;
+use ufo_core::safety::SafetyPolicy;
+use ufo_core::thermal::ThermalProfile;
+use ufo_core::units::{Celsius, Watts};
+use ufo_hal::mock::{MockHal, MockState};
+
+const BOOT_D: &str = "4f1c2b4e-0000-4000-8000-00000000000d";
+
+fn error(kind: &str) -> String {
+    format!("io.github.lucastelso.Ufo1.Error.{kind}")
+}
+
+fn cpu(pl1: f64, pl2: f64) -> ProfileSpecDto {
+    ProfileSpecDto {
+        cpu_limits: Some(CpuLimitsDto {
+            pl1_w: pl1,
+            pl2_w: pl2,
+        }),
+        ..ProfileSpecDto::default()
+    }
+}
+
+fn msr(mock: &MockHal) -> (f64, Option<f64>) {
+    mock.with_state(|s| {
+        let zone = s.cpu_power.msr.unwrap();
+        (zone.pl1.as_watts(), zone.pl2.map(|w| w.as_watts()))
+    })
+}
+
+fn thermal(mock: &MockHal) -> ThermalProfile {
+    mock.with_state(|s| s.thermal_profile)
+}
+
+/// The firmware resets everything on a reboot.
+fn reboot(mock: &MockHal) {
+    mock.with_state(|s| *s = MockState::g15_5530());
+}
+
+async fn fresh(options: Options) -> (Harness, tempfile::TempDir) {
+    let state = tempfile::tempdir().unwrap();
+    let h = start(&MockHal::g15_5530(), state.path(), options).await;
+    (h, state)
+}
+
+fn has_event(events: &[String], needle: &str) -> bool {
+    events.iter().any(|e| e.contains(needle))
+}
+
+#[tokio::test]
+async fn unconfirmed_experiments_roll_back_at_the_deadline() {
+    let (h, state) = fresh(Options::default()).await;
+    let manager = h.manager().await;
+    let mut ended = manager.receive_experiment_ended().await.unwrap();
+
+    let id = manager.start_experiment(&cpu(35.0, 45.0), 1).await.unwrap();
+    assert_eq!(msr(&h.mock), (35.0, Some(45.0)));
+    assert!(state.path().join("experiment.json").exists());
+    let running = manager.get_state().await.unwrap();
+    assert_eq!(running.experiment.unwrap().id, id);
+    assert!(running.watchdog.armed);
+
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    h.daemon.sample_once().await.unwrap();
+    let signal = next(&mut ended).await;
+    let args = signal.args().unwrap();
+    assert_eq!(
+        (
+            args.id.as_str(),
+            args.outcome.as_str(),
+            args.reason.as_str()
+        ),
+        (id.as_str(), "rolled_back", "timeout")
+    );
+    assert_eq!(msr(&h.mock), (60.0, Some(80.0)));
+    assert!(!state.path().join("experiment.json").exists());
+    let after = manager.get_state().await.unwrap();
+    assert!(after.experiment.is_none() && !after.watchdog.armed);
+}
+
+#[tokio::test]
+async fn confirmed_settings_are_kept_and_reconciled() {
+    let (h, _state) = fresh(Options::default()).await;
+    let manager = h.manager().await;
+    let id = manager
+        .start_experiment(&cpu(35.0, 45.0), 30)
+        .await
+        .unwrap();
+    manager.confirm_experiment(&id).await.unwrap();
+    let active = manager.get_state().await.unwrap().active_profile.unwrap();
+    assert!(active.custom && active.name.is_empty());
+
+    let mut overrides = manager.receive_external_override().await.unwrap();
+    h.mock.with_state(|s| {
+        s.cpu_power.msr = Some(RaplZoneLimits {
+            pl1: Watts::from_watts(60.0).unwrap(),
+            pl2: Some(Watts::from_watts(80.0).unwrap()),
+        });
+    });
+    h.daemon.sample_once().await.unwrap();
+    let signal = next(&mut overrides).await;
+    let args = signal.args().unwrap();
+    assert_eq!(
+        (args.knob.as_str(), args.agent.as_str()),
+        ("cpu_limits", "firmware")
+    );
+    assert_eq!(msr(&h.mock), (35.0, Some(45.0)), "re-applied");
+    assert!(has_event(
+        &h.events().await,
+        "external_override: cpu_limits: expected 35 W / 45 W, observed 60 W / 80 W"
+    ));
+}
+
+#[tokio::test]
+async fn the_watchdog_aborts_overheating_settings() {
+    let mut policy = SafetyPolicy::default();
+    policy.watchdog.sustain_s = 1;
+    let (h, _state) = fresh(Options {
+        policy,
+        ..Options::default()
+    })
+    .await;
+    let manager = h.manager().await;
+    let spec = ProfileSpecDto {
+        thermal_profile: Some("custom".to_owned()),
+        fan_boost: vec![FanBoostDto { fan: 1, boost: 200 }],
+        ..cpu(35.0, 45.0)
+    };
+    manager.start_experiment(&spec, 30).await.unwrap();
+    let mut trips = manager.receive_watchdog_tripped().await.unwrap();
+
+    h.mock
+        .with_state(|s| s.cpu_temperature = Some(Celsius::from_degrees(97.0).unwrap()));
+    h.daemon.sample_once().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1050)).await;
+    h.daemon.sample_once().await.unwrap();
+
+    let signal = next(&mut trips).await;
+    let args = signal.args().unwrap();
+    assert_eq!((args.sensor.as_str(), args.temp_mc), ("cpu", 97_000));
+    assert_eq!(thermal(&h.mock), ThermalProfile::Balanced);
+    assert_eq!(msr(&h.mock), (60.0, Some(80.0)));
+    assert_eq!(h.mock.with_state(|s| s.fans[0].boost.get()), 100);
+    let state = manager.get_state().await.unwrap();
+    assert!(state.experiment.is_none() && state.active_profile.is_none());
+    assert!(state.watchdog.cooldown_s > 0);
+    let events = h.events().await;
+    assert!(has_event(&events, "rolled back: watchdog"));
+    assert!(has_event(&events, "watchdog_tripped: cpu at 97.0 °C"));
+
+    assert_eq!(
+        error_name(manager.start_experiment(&cpu(35.0, 45.0), 30).await),
+        error("Busy"),
+        "experiments wait for the cooldown"
+    );
+    manager
+        .apply_profile("quiet")
+        .await
+        .expect("firmware profiles stay available");
+}
+
+#[tokio::test]
+async fn a_restart_in_the_same_boot_rolls_back_a_pending_experiment() {
+    let mock = MockHal::g15_5530();
+    let state = tempfile::tempdir().unwrap();
+    let crashed = start(&mock, state.path(), Options::default()).await;
+    crashed
+        .manager()
+        .await
+        .start_experiment(&cpu(35.0, 45.0), 30)
+        .await
+        .unwrap();
+    assert_eq!(msr(&mock), (35.0, Some(45.0)));
+
+    let restarted = start(&mock, state.path(), Options::default()).await;
+    assert_eq!(msr(&mock), (60.0, Some(80.0)));
+    assert!(!state.path().join("experiment.json").exists());
+    assert!(has_event(
+        &restarted.events().await,
+        "rolled back: daemon_restart"
+    ));
+}
+
+#[tokio::test]
+async fn a_pending_experiment_from_an_earlier_boot_is_discarded() {
+    let mock = MockHal::g15_5530();
+    let state = tempfile::tempdir().unwrap();
+    let crashed = start(&mock, state.path(), Options::default()).await;
+    crashed
+        .manager()
+        .await
+        .start_experiment(&cpu(35.0, 45.0), 30)
+        .await
+        .unwrap();
+    reboot(&mock);
+    mock.clear_writes();
+
+    let next_boot = start(
+        &mock,
+        state.path(),
+        Options {
+            boot_id: BOOT_B,
+            ..Options::default()
+        },
+    )
+    .await;
+    assert!(
+        mock.writes().is_empty(),
+        "nothing to restore after a reboot"
+    );
+    assert!(!state.path().join("experiment.json").exists());
+    assert!(has_event(&next_boot.events().await, "discarded"));
+}
+
+async fn boot(mock: &MockHal, state: &Path, boot_id: &'static str) -> Harness {
+    reboot(mock);
+    start(
+        mock,
+        state,
+        Options {
+            boot_id,
+            ..Options::default()
+        },
+    )
+    .await
+}
+
+#[tokio::test]
+async fn only_boot_validated_profiles_come_back_and_never_after_a_failed_boot() {
+    let mock = MockHal::g15_5530();
+    let state = tempfile::tempdir().unwrap();
+    let h = start(&mock, state.path(), Options::default()).await;
+    let manager = h.manager().await;
+    manager
+        .save_profile("frio", &cpu(35.0, 45.0))
+        .await
+        .unwrap();
+    let frio = |profiles: Vec<ufo_core::dbus::ProfileDto>| {
+        profiles.into_iter().find(|p| p.name == "frio").unwrap()
+    };
+    assert_eq!(frio(manager.list_profiles().await.unwrap()).status, "draft");
+    assert_eq!(
+        error_name(manager.apply_profile("frio").await),
+        error("Unsupported"),
+        "drafts must be tried first"
+    );
+    let id = manager.try_profile("frio", 30).await.unwrap();
+    manager.confirm_experiment(&id).await.unwrap();
+    assert_eq!(
+        frio(manager.list_profiles().await.unwrap()).status,
+        "confirmed"
+    );
+
+    let h = boot(&mock, state.path(), BOOT_B).await;
+    assert_eq!(msr(&mock), (60.0, Some(80.0)));
+    assert!(has_event(
+        &h.events().await,
+        "frio not restored: it is not validated for boot"
+    ));
+    h.manager()
+        .await
+        .set_boot_validated("frio", true)
+        .await
+        .unwrap();
+
+    let h = boot(&mock, state.path(), BOOT_C).await;
+    assert_eq!(msr(&mock), (35.0, Some(45.0)));
+    assert!(has_event(&h.events().await, "restored frio"));
+    assert!(state.path().join("boot-sentinel.json").exists());
+
+    // That boot died before the restore was considered stable.
+    let h = boot(&mock, state.path(), BOOT_D).await;
+    assert_eq!(msr(&mock), (60.0, Some(80.0)));
+    assert!(has_event(
+        &h.events().await,
+        "frio not restored: the previous boot ended"
+    ));
+    let h = boot(&mock, state.path(), BOOT_A).await;
+    assert_eq!(
+        msr(&mock),
+        (60.0, Some(80.0)),
+        "and not on later boots either"
+    );
+    drop(h);
+}
+
+#[tokio::test]
+async fn observe_only_and_missing_authorization_refuse_changes() {
+    let (h, _state) = fresh(Options {
+        agents: vec![awccd("active")],
+        ..Options::default()
+    })
+    .await;
+    assert_eq!(
+        error_name(h.manager().await.apply_profile("balanced").await),
+        error("ObserveOnly")
+    );
+
+    let (h, _state) = fresh(Options {
+        granted: BTreeSet::new(),
+        ..Options::default()
+    })
+    .await;
+    let manager = h.manager().await;
+    assert_eq!(
+        error_name(manager.apply_profile("balanced").await),
+        error("NotAuthorized")
+    );
+    assert_eq!(
+        error_name(manager.start_experiment(&cpu(35.0, 45.0), 30).await),
+        error("NotAuthorized")
+    );
+    assert_eq!(
+        error_name(manager.revert_experiment("0000000000000001").await),
+        error("NotFound"),
+        "reverting needs no authorization"
+    );
+    assert!(h.mock.writes().is_empty());
+}
+
+#[tokio::test]
+async fn requests_are_validated_against_the_effective_limits() {
+    let (h, _state) = fresh(Options::default()).await;
+    let manager = h.manager().await;
+    let limits = manager.get_limits().await.unwrap();
+    let pl1 = limits.cpu_pl1.unwrap();
+    assert_eq!(
+        (pl1.min_w, pl1.max_w),
+        (15.0, 60.0),
+        "capped by the firmware ceiling"
+    );
+    assert_eq!(limits.cpu_pl2_max_w, Some(80.0));
+    let gpu = limits.gpu_power.unwrap();
+    assert_eq!((gpu.min_w, gpu.max_w), (35.0, 95.0));
+
+    assert_eq!(
+        error_name(manager.start_experiment(&cpu(70.0, 90.0), 30).await),
+        error("SafetyViolation")
+    );
+    let bad_profile = ProfileSpecDto {
+        thermal_profile: Some("turbo".to_owned()),
+        ..ProfileSpecDto::default()
+    };
+    assert_eq!(
+        error_name(manager.start_experiment(&bad_profile, 30).await),
+        error("InvalidArgs")
+    );
+    let fans_without_custom = ProfileSpecDto {
+        fan_boost: vec![FanBoostDto { fan: 1, boost: 200 }],
+        ..ProfileSpecDto::default()
+    };
+    assert_eq!(
+        error_name(manager.start_experiment(&fans_without_custom, 30).await),
+        error("SafetyViolation")
+    );
+    assert_eq!(
+        error_name(manager.start_experiment(&cpu(35.0, 45.0), 3600).await),
+        error("SafetyViolation"),
+        "timeout above the policy maximum"
+    );
+    assert!(h.mock.writes().is_empty());
+}
+
+#[tokio::test]
+async fn profiles_switch_cleanly_and_firmware_defaults_come_back() {
+    let (h, _state) = fresh(Options::default()).await;
+    let manager = h.manager().await;
+    manager.toggle_gmode().await.unwrap();
+    assert_eq!(thermal(&h.mock), ThermalProfile::Balanced, "G-Mode off");
+    manager.toggle_gmode().await.unwrap();
+    assert_eq!(thermal(&h.mock), ThermalProfile::Performance, "G-Mode on");
+
+    let custom = ProfileSpecDto {
+        turbo: Some(false),
+        ..cpu(35.0, 45.0)
+    };
+    let id = manager.start_experiment(&custom, 30).await.unwrap();
+    manager.confirm_experiment(&id).await.unwrap();
+    manager.apply_profile("quiet").await.unwrap();
+    assert_eq!(thermal(&h.mock), ThermalProfile::Quiet);
+    assert_eq!(
+        msr(&h.mock),
+        (60.0, Some(80.0)),
+        "knobs the new profile leaves alone return to the firmware values"
+    );
+    assert!(h.mock.with_state(|s| s.turbo));
+
+    manager.restore_firmware_defaults().await.unwrap();
+    assert_eq!(thermal(&h.mock), ThermalProfile::Performance);
+    assert!(manager.get_state().await.unwrap().active_profile.is_none());
+}
+
+#[tokio::test]
+async fn suspend_rolls_back_and_resume_reapplies() {
+    let (h, _state) = fresh(Options::default()).await;
+    let manager = h.manager().await;
+    manager
+        .start_experiment(&cpu(35.0, 45.0), 30)
+        .await
+        .unwrap();
+    h.daemon.on_prepare_for_sleep(true).await;
+    assert_eq!(msr(&h.mock), (60.0, Some(80.0)));
+    assert!(has_event(&h.events().await, "rolled back: suspend"));
+
+    let id = manager
+        .start_experiment(&cpu(35.0, 45.0), 30)
+        .await
+        .unwrap();
+    manager.confirm_experiment(&id).await.unwrap();
+    h.daemon.on_prepare_for_sleep(true).await;
+    reboot(&h.mock);
+    h.daemon.on_prepare_for_sleep(false).await;
+    assert_eq!(
+        msr(&h.mock),
+        (35.0, Some(45.0)),
+        "confirmed settings survive a suspend"
+    );
+}
+
+#[tokio::test]
+async fn an_incomplete_rollback_blocks_new_experiments_until_defaults_are_restored() {
+    let (h, state) = fresh(Options::default()).await;
+    let manager = h.manager().await;
+    let id = manager
+        .start_experiment(&cpu(35.0, 45.0), 30)
+        .await
+        .unwrap();
+    h.mock.fail_always(
+        Knob::CpuLimits,
+        HalError::LockedByFirmware("constraint_0_power_limit_uw".to_owned()),
+    );
+    manager.revert_experiment(&id).await.unwrap();
+    assert!(
+        state.path().join("experiment.json").exists(),
+        "kept for recovery"
+    );
+    assert_eq!(
+        error_name(manager.start_experiment(&cpu(40.0, 50.0), 30).await),
+        error("Busy")
+    );
+
+    h.mock.clear_failures();
+    manager.restore_firmware_defaults().await.unwrap();
+    assert_eq!(msr(&h.mock), (60.0, Some(80.0)));
+    assert!(!state.path().join("experiment.json").exists());
+    manager
+        .start_experiment(&cpu(40.0, 50.0), 30)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn bursts_of_changes_are_rate_limited() {
+    let (h, _state) = fresh(Options::default()).await;
+    let manager = h.manager().await;
+    for _ in 0..6 {
+        manager.apply_profile("balanced").await.unwrap();
+    }
+    assert_eq!(
+        error_name(manager.apply_profile("balanced").await),
+        error("Busy")
+    );
+}
+
+#[tokio::test]
+async fn stopping_the_daemon_rolls_back_a_running_experiment() {
+    let (h, state) = fresh(Options::default()).await;
+    h.manager()
+        .await
+        .start_experiment(&cpu(35.0, 45.0), 30)
+        .await
+        .unwrap();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let daemon = h.daemon.clone();
+    let task = tokio::spawn(async move {
+        daemon
+            .run(async {
+                let _ = stopped.await;
+            })
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    stop.send(()).unwrap();
+    task.await.unwrap().unwrap();
+    assert_eq!(msr(&h.mock), (60.0, Some(80.0)));
+    assert!(!state.path().join("experiment.json").exists());
+}
