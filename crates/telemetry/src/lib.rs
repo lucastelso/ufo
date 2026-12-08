@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod error;
+mod event;
 mod metric;
 mod query;
 mod ring;
@@ -12,6 +13,7 @@ mod store;
 mod time;
 
 pub use error::TelemetryError;
+pub use event::{Event, EventKind};
 pub use metric::{Metric, MetricKey, Reading, Sample, Unit};
 pub use query::{Granularity, Point, Series};
 pub use ring::RingBuffer;
