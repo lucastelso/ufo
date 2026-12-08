@@ -47,7 +47,7 @@ impl Inner {
         self.admit(&mut ctl)?;
         self.apply_profile_locked(&mut ctl, &name).await?;
         drop(ctl);
-        self.publish_state().await;
+        self.refresh_state().await;
         Ok(())
     }
 
@@ -76,7 +76,7 @@ impl Inner {
         };
         self.apply_profile_locked(&mut ctl, &target).await?;
         drop(ctl);
-        self.publish_state().await;
+        self.refresh_state().await;
         Ok(())
     }
 
@@ -122,7 +122,7 @@ impl Inner {
         };
         self.record_event(EventKind::ProfileApplied, detail.clone())
             .await;
-        self.publish_state().await;
+        self.refresh_state().await;
         if failures.is_empty() {
             Ok(())
         } else {
@@ -142,7 +142,7 @@ impl Inner {
             .start_experiment_locked(&mut ctl, spec, None, timeout_s, owner)
             .await?;
         drop(ctl);
-        self.publish_state().await;
+        self.refresh_state().await;
         Ok(id.to_string())
     }
 
@@ -169,7 +169,7 @@ impl Inner {
             .start_experiment_locked(&mut ctl, profile.spec, Some(name), timeout_s, owner)
             .await?;
         drop(ctl);
-        self.publish_state().await;
+        self.refresh_state().await;
         Ok(id.to_string())
     }
 
@@ -192,7 +192,7 @@ impl Inner {
         if let Err(error) = running.experiment.confirm(Instant::now()) {
             self.end_experiment(&mut ctl, RollbackReason::Timeout).await;
             drop(ctl);
-            self.publish_state().await;
+            self.refresh_state().await;
             return Err(UfoError::NotFound(format!("experiment {id}: {error}")));
         }
         let Some(running) = ctl.experiment.take() else {
@@ -227,7 +227,7 @@ impl Inner {
             let _ =
                 ManagerIface::experiment_ended(&emitter, &id.to_string(), "confirmed", "").await;
         }
-        self.publish_state().await;
+        self.refresh_state().await;
         Ok(())
     }
 
@@ -245,7 +245,7 @@ impl Inner {
         self.end_experiment(&mut ctl, RollbackReason::UserRevert)
             .await;
         drop(ctl);
-        self.publish_state().await;
+        self.refresh_state().await;
         Ok(())
     }
 
@@ -301,7 +301,7 @@ impl Inner {
         }
         self.update_view(&ctl);
         drop(ctl);
-        self.publish_state().await;
+        self.refresh_state().await;
         Ok(())
     }
 

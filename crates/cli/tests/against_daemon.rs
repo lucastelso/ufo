@@ -1,0 +1,287 @@
+//! `ufoctl` commands against the real daemon running on the mock HAL, over a peer-to-peer
+//! D-Bus connection.
+#![cfg(test)]
+
+use std::collections::BTreeSet;
+use std::os::unix::net::UnixStream;
+use std::time::Duration;
+
+use clap::Parser;
+use ufo_cli::args::Cli;
+use ufo_cli::commands::{Interaction, execute};
+use ufo_cli::{doctor, format};
+use ufo_core::safety::SafetyPolicy;
+use ufo_daemon::actor::HardwareHandle;
+use ufo_daemon::agents::{AgentDetector, AgentStatus};
+use ufo_daemon::authz::{Action, Authorizer};
+use ufo_daemon::control::ControlConfig;
+use ufo_daemon::persist::StateFiles;
+use ufo_daemon::status::Status;
+use ufo_daemon::{Daemon, DaemonConfig, Services};
+use ufo_hal::mock::MockHal;
+use ufo_telemetry::{Store, Telemetry};
+use zbus::connection::Builder;
+use zbus::{Connection, Guid};
+
+struct Setup {
+    mock: MockHal,
+    daemon: Daemon,
+    client: Connection,
+    _state: tempfile::TempDir,
+}
+
+async fn setup(agents: Vec<AgentStatus>) -> Setup {
+    let (server_socket, client_socket) = UnixStream::pair().unwrap();
+    let guid = Guid::generate();
+    let (server, client) = tokio::join!(
+        async {
+            Builder::unix_stream(server_socket)
+                .server(guid)
+                .p2p()
+                .build()
+                .await
+        },
+        async { Builder::unix_stream(client_socket).p2p().build().await },
+    );
+    let mock = MockHal::g15_5530();
+    let state = tempfile::tempdir().unwrap();
+    let services = Services {
+        hardware: HardwareHandle::spawn(mock.hardware()).unwrap(),
+        telemetry: Telemetry::new(Store::open_in_memory().unwrap()),
+        detector: AgentDetector::Fixed(Ok(agents)),
+        authorizer: Authorizer::Fixed(BTreeSet::from([
+            Action::ApplyProfile,
+            Action::Experiment,
+            Action::ManageProfiles,
+        ])),
+        status: Status::new(false, None, true),
+        control: ControlConfig {
+            policy: SafetyPolicy::default(),
+            boot_id: "4f1c2b4e-0000-4000-8000-00000000000a".to_owned(),
+            bios_version: Some("1.36.0".to_owned()),
+            files: StateFiles::new(state.path()),
+            settle: Duration::ZERO,
+        },
+    };
+    let daemon = Daemon::start(server.unwrap(), services, DaemonConfig::default())
+        .await
+        .unwrap();
+    Setup {
+        mock,
+        daemon,
+        client: client.unwrap(),
+        _state: state,
+    }
+}
+
+/// Runs `ufoctl <args>` and returns (success, output).
+async fn ufoctl(setup: &Setup, args: &[&str]) -> anyhow::Result<(bool, String)> {
+    let cli = Cli::try_parse_from(std::iter::once("ufoctl").chain(args.iter().copied()))?;
+    let mut out = Vec::new();
+    let ok = execute(
+        &cli.command,
+        &setup.client,
+        cli.json,
+        Interaction::NoWait,
+        &mut out,
+    )
+    .await?;
+    Ok((ok, String::from_utf8(out)?))
+}
+
+async fn output(setup: &Setup, args: &[&str]) -> String {
+    let (ok, text) = ufoctl(setup, args).await.unwrap();
+    assert!(ok, "ufoctl {args:?} failed:\n{text}");
+    text
+}
+
+fn awccd() -> AgentStatus {
+    AgentStatus {
+        unit: "awccd.service".to_owned(),
+        active_state: "active".to_owned(),
+        blocks_control: true,
+    }
+}
+
+#[tokio::test]
+async fn status_and_caps_describe_the_machine() {
+    let setup = setup(vec![awccd()]).await;
+    setup.daemon.sample_once().await.unwrap();
+
+    let status = output(&setup, &["status"]).await;
+    for expected in [
+        "ufod        observe-only",
+        "• awccd.service is active",
+        "profile     performance",
+        "CPU limits  PL1 60 W / PL2 80 W effective",
+        "readings    CPU 56.0 °C",
+        "services    awccd.service (blocks control)",
+    ] {
+        assert!(
+            status.contains(expected),
+            "missing {expected:?} in\n{status}"
+        );
+    }
+
+    let json: serde_json::Value =
+        serde_json::from_str(&output(&setup, &["--json", "status"]).await).unwrap();
+    assert_eq!(json["state"]["observe_only"], true);
+    assert_eq!(json["sample"]["profile"], "performance");
+
+    let caps = output(&setup, &["caps"]).await;
+    for expected in [
+        "profiles    low-power quiet balanced balanced-performance performance custom",
+        "fan         1: CPU Fan, max 4800 RPM, boost control",
+        "CPU         PL1 15 W–60 W, PL2 up to 80 W",
+        "GPU         power 35 W–95 W",
+    ] {
+        assert!(caps.contains(expected), "missing {expected:?} in\n{caps}");
+    }
+}
+
+#[tokio::test]
+async fn refusals_name_the_reason() {
+    let setup = setup(vec![awccd()]).await;
+    let error = ufoctl(&setup, &["profile", "apply", "balanced"])
+        .await
+        .unwrap_err();
+    assert_eq!(
+        format::error(&error),
+        "ObserveOnly: awccd.service is active (see `ufoctl doctor`)"
+    );
+}
+
+#[tokio::test]
+async fn a_profile_goes_from_draft_to_boot_validated() {
+    let setup = setup(vec![]).await;
+    output(
+        &setup,
+        &["profile", "save", "frio", "--pl1", "35", "--pl2", "45"],
+    )
+    .await;
+    let list = output(&setup, &["profile", "list"]).await;
+    assert!(
+        list.lines().any(|l| l.starts_with("frio")
+            && l.contains("draft")
+            && l.contains("PL1 35 W / PL2 45 W")),
+        "{list}"
+    );
+    assert!(list.contains("balanced              built-in"), "{list}");
+
+    let tried = output(&setup, &["--json", "profile", "try", "frio", "--no-wait"]).await;
+    let id = serde_json::from_str::<serde_json::Value>(&tried).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    output(&setup, &["experiment", "confirm", &id]).await;
+    output(&setup, &["profile", "boot-validate", "frio"]).await;
+    let shown = output(&setup, &["profile", "show", "frio"]).await;
+    assert!(shown.contains("boot-validated"), "{shown}");
+
+    output(&setup, &["profile", "apply", "quiet"]).await;
+    output(&setup, &["profile", "apply", "frio"]).await;
+    let status = output(&setup, &["status"]).await;
+    assert!(status.contains("(ufo keeps frio, custom)"), "{status}");
+}
+
+#[tokio::test]
+async fn experiments_report_how_to_keep_or_undo_them() {
+    let setup = setup(vec![]).await;
+    let text = output(
+        &setup,
+        &[
+            "experiment",
+            "start",
+            "--pl1",
+            "35",
+            "--pl2",
+            "45",
+            "--turbo",
+            "off",
+            "--no-wait",
+        ],
+    )
+    .await;
+    assert!(
+        text.starts_with("applied: PL1 35 W / PL2 45 W, turbo off\n"),
+        "{text}"
+    );
+    let id = text
+        .split("ufoctl experiment confirm ")
+        .nth(1)
+        .and_then(|rest| rest.split('`').next())
+        .unwrap()
+        .to_owned();
+    assert!(setup.mock.with_state(|s| !s.turbo));
+
+    let status = output(&setup, &["status"]).await;
+    assert!(
+        status.contains(&format!("experiment  {id} rolls back in")),
+        "{status}"
+    );
+    output(&setup, &["experiment", "revert", &id]).await;
+    assert!(setup.mock.with_state(|s| s.turbo));
+
+    let empty = ufoctl(&setup, &["experiment", "start"]).await.unwrap_err();
+    assert!(empty.to_string().contains("give at least one setting"));
+}
+
+#[tokio::test]
+async fn gmode_and_firmware_defaults() {
+    let setup = setup(vec![]).await;
+    assert_eq!(
+        output(&setup, &["gmode", "toggle"]).await,
+        "G-Mode off (balanced)\n"
+    );
+    assert_eq!(output(&setup, &["gmode", "toggle"]).await, "G-Mode on\n");
+    output(&setup, &["restore-defaults"]).await;
+}
+
+#[tokio::test]
+async fn telemetry_events_and_tail() {
+    let setup = setup(vec![]).await;
+    setup.daemon.sample_once().await.unwrap();
+    setup.daemon.flush().await.unwrap();
+
+    let series = output(
+        &setup,
+        &["telemetry", "query", "cpu.temp", "--granularity", "raw"],
+    )
+    .await;
+    assert!(series.starts_with("cpu.temp (celsius, raw)\n"), "{series}");
+    assert!(series.contains("56.00"), "{series}");
+    let metrics = output(&setup, &["telemetry", "metrics"]).await;
+    assert!(metrics.contains("fan.1.rpm       rpm"), "{metrics}");
+    let events = output(&setup, &["events"]).await;
+    assert!(events.contains("daemon_started"), "{events}");
+
+    let daemon = setup.daemon.clone();
+    let sampler = tokio::spawn(async move {
+        for _ in 0..20 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            daemon.sample_once().await.unwrap();
+        }
+    });
+    let tail = output(&setup, &["--json", "telemetry", "tail", "--count", "2"]).await;
+    sampler.abort();
+    let lines: Vec<serde_json::Value> = tail
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["profile"], "performance");
+}
+
+#[tokio::test]
+async fn doctor_sees_a_running_daemon() {
+    let setup = setup(vec![]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let roots = doctor::Roots {
+        sys: dir.path().to_owned(),
+        lib_dirs: vec![],
+    };
+    let checks = doctor::run(Some(&setup.client), None, &roots).await;
+    assert_eq!(checks[0].name, "daemon");
+    assert_eq!(checks[0].level, doctor::Level::Ok, "{:?}", checks[0]);
+    assert!(doctor::passed(&checks));
+}

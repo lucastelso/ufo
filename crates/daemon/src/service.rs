@@ -130,6 +130,16 @@ impl Inner {
         }
     }
 
+    /// Re-reads the hardware so `State` shows a change right away instead of after the next
+    /// sample, then publishes it.
+    pub(crate) async fn refresh_state(&self) {
+        match self.hardware.snapshot().await {
+            Ok(snapshot) => self.status_mut().snapshot = Some(snapshot),
+            Err(error) => tracing::warn!("state not refreshed: {error:#}"),
+        }
+        self.publish_state().await;
+    }
+
     /// Logs the event and stores it in the telemetry database right away.
     pub(crate) async fn record_event(&self, kind: EventKind, detail: String) {
         tracing::info!("event {kind}: {detail}");
@@ -287,7 +297,7 @@ impl Daemon {
     /// active settings are re-applied after resuming.
     pub async fn on_prepare_for_sleep(&self, start: bool) {
         self.inner.on_prepare_for_sleep(start).await;
-        self.inner.publish_state().await;
+        self.inner.refresh_state().await;
     }
 
     pub async fn flush(&self) -> anyhow::Result<usize> {
