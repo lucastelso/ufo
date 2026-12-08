@@ -18,6 +18,7 @@ publish = false
 [workspace.dependencies]
 ufo-core = { path = "crates/core" }
 ufo-hal = { path = "crates/hal" }
+ufo-telemetry = { path = "crates/telemetry" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

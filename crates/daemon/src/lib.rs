@@ -9,4 +9,10 @@
 pub mod actor;
 pub mod agents;
 pub mod config;
+pub mod dbus;
+pub mod notify;
+pub mod sampling;
+pub mod service;
 pub mod status;
+
+pub use service::{Daemon, DaemonConfig};
