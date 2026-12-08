@@ -152,6 +152,12 @@ mod tests {
     }
 
     #[test]
+    fn telemetry_can_move_to_a_worker_thread() {
+        fn assert_send<T: Send>() {}
+        assert_send::<Telemetry>();
+    }
+
+    #[test]
     fn samples_reach_the_ring_at_once_and_the_store_on_flush() {
         let mut telemetry = Telemetry::new(Store::open_in_memory().unwrap());
         telemetry.record(power(1));
