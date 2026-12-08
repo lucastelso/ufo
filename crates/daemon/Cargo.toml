@@ -24,6 +24,7 @@ ufo-hal.workspace = true
 zbus = { version = "6", default-features = false, features = ["tokio", "service", "proxy", "p2p"] }
 
 [dev-dependencies]
+tempfile = "3"
 ufo-hal = { workspace = true, features = ["test-support"] }
 
 [lints]

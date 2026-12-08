@@ -909,6 +909,7 @@ name = "ufo-daemon"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "tempfile",
  "tokio",
  "tracing",
  "ufo-core",

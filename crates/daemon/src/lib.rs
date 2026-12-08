@@ -8,3 +8,5 @@
 
 pub mod actor;
 pub mod agents;
+pub mod config;
+pub mod status;
