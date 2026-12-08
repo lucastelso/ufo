@@ -43,5 +43,13 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   leitura na RTX 3050 Laptop do G15 5530.
 - `ufo-core`: leituras da GPU informam o power limit configurado ao lado do enforced, que
   divergem com o NVIDIA Dynamic Boost.
+- `ufo-telemetry`: ring buffer de 1 hora para as visões ao vivo e um store SQLite (WAL,
+  `synchronous=NORMAL`, auto-vacuum incremental, migrações versionadas, modo 0600) com métricas
+  registradas no primeiro uso, escrita em lote e uma fila limitada que sobrevive a falhas do
+  banco.
+- `ufo-telemetry`: rollups idempotentes de 1 minuto e 1 hora com média ponderada pela contagem e
+  watermarks que retrocedem com amostras atrasadas; retenção de 24 h / 30 d / 365 d que nunca
+  apaga dados antes do rollup; consultas raw, 1m, 5m, 15m e 1h com limite de pontos; e um log de
+  eventos para mudanças de estado discretas. Cerca de 37 MB em regime com 8 métricas.
 - Documentação bilíngue: inglês por padrão, com versão em português (pt-BR) ao lado de cada
   documento.

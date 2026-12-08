@@ -175,14 +175,25 @@ Todas aceitas em 2026-12-06.
   - **Esquema:** `metrics(id, key, unit)` mais tabelas estreitas `WITHOUT ROWID` com chave
     `(metric_id, ts)`: `samples_raw` (valor), `samples_1m` e `samples_1h` (`avg`, `min`, `max`,
     `count`).
-  - **Escrita:** em lote a cada 10 s.
+  - **Escrita:** em lote a cada 10 s. Uma escrita que falha mantém a fila para o próximo flush;
+    a fila tem limite de 10 minutos, e acima disso as amostras não salvas mais antigas são
+    descartadas.
   - **Rollups:** idempotentes, com watermark em `rollup_state`; a média é ponderada pela contagem.
-  - **Retenção:** 24 h / 30 d / 365 d.
+    Os buckets são recalculados a partir da origem e substituídos. Uma amostra mais antiga que o
+    watermark faz ele retroceder, assim como um relógio que voltou no tempo, e o dado atrasado é
+    reagregado. A manutenção sempre faz o flush antes do rollup.
+  - **Retenção:** 24 h / 30 d / 365 d, e 365 d para os eventos. Amostras brutas e minutos nunca
+    são apagados antes de passarem pelo rollup.
   - **Estados discretos** (perfil, fonte de energia, experimentos, watchdog, overrides externos):
-    tabela `events`.
+    tabela `events`, gravada na hora, sem lote.
   - **Consultas:** raw, 1m, 5m, 15m (agregados de `samples_1m`) e 1h, com limite de pontos.
-- **Consequências:** cerca de 35 MB em regime permanente, desgaste de SSD desprezível, e métricas
-  dinâmicas (número variável de ventoinhas) sem mudar o esquema.
+    Passar do limite é um erro que pede uma granularidade mais grossa, nunca um truncamento
+    silencioso. O bucket que contém o início do intervalo vem inteiro.
+  - **Arquivo:** criado com modo 0600; os arquivos `-wal` e `-shm` herdam esse modo.
+- **Consequências:** 36,9 MB medidos em regime permanente com 8 métricas (24 h brutas, 30 d de
+  minutos, 365 d de horas), desgaste de SSD desprezível, e métricas dinâmicas (número variável de
+  ventoinhas) sem mudar o esquema. Um flush de 10 segundos (80 valores) leva cerca de 0,1 ms, e o
+  rollup incremental por minuto e o prune cerca de 0,2 ms cada.
 
 ### ADR-009 — API D-Bus tipada
 

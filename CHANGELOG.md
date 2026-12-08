@@ -42,5 +42,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the NVML session lazily. Validated read-only on the RTX 3050 Laptop of the G15 5530.
 - `ufo-core`: GPU readings report the configured power limit next to the enforced one, which
   differ under NVIDIA Dynamic Boost.
+- `ufo-telemetry`: 1-hour ring buffer for live views and a SQLite store (WAL,
+  `synchronous=NORMAL`, incremental auto-vacuum, versioned migrations, mode 0600) with metrics
+  registered on first use, batched writes and a bounded backlog that survives database
+  failures.
+- `ufo-telemetry`: idempotent 1-minute and 1-hour rollups with count-weighted averages and
+  watermarks that late samples rewind; retention of 24 h / 30 d / 365 d that never deletes
+  data before its rollup; queries at raw, 1m, 5m, 15m and 1h with a point cap; and an event log
+  for discrete state changes. About 37 MB in steady state with 8 metrics.
 - Bilingual documentation: English by default, with a Portuguese (pt-BR) version alongside
   each document.
