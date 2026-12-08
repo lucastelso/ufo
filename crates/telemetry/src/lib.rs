@@ -6,11 +6,13 @@
 mod error;
 mod metric;
 mod ring;
+mod rollup;
 mod store;
 mod time;
 
 pub use error::TelemetryError;
 pub use metric::{Metric, MetricKey, Reading, Sample, Unit};
 pub use ring::RingBuffer;
+pub use rollup::{PruneReport, Retention, RollupReport};
 pub use store::Store;
 pub use time::Timestamp;

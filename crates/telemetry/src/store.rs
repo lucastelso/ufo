@@ -5,7 +5,7 @@ use std::fs::OpenOptions;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
-use rusqlite::{Connection, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::error::TelemetryError;
 use crate::metric::{Metric, MetricKey, Sample, Unit};
@@ -136,6 +136,12 @@ impl Store {
         metrics
     }
 
+    pub(crate) fn metric_ids(&self) -> Vec<i64> {
+        let mut ids: Vec<i64> = self.metrics.values().map(|(id, _)| *id).collect();
+        ids.sort_unstable();
+        ids
+    }
+
     /// Writes a batch of samples in one transaction and returns how many values were stored.
     ///
     /// A value whose unit differs from the one its key was registered with is skipped and
@@ -223,6 +229,31 @@ fn load_metrics(conn: &Connection) -> Result<HashMap<MetricKey, (i64, Unit)>, Te
         metrics.insert(MetricKey::new(key)?, (id, unit.parse()?));
     }
     Ok(metrics)
+}
+
+/// Every bucket starting before the watermark is final. Missing state means nothing has been
+/// rolled up yet.
+pub(crate) fn watermark(tx: &Transaction<'_>, level: &str) -> Result<Timestamp, TelemetryError> {
+    let millis: Option<i64> = tx
+        .query_row(
+            "SELECT watermark FROM rollup_state WHERE level = ?1",
+            [level],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Timestamp::from_millis(millis.unwrap_or(0))
+}
+
+pub(crate) fn set_watermark(
+    tx: &Transaction<'_>,
+    level: &str,
+    watermark: Timestamp,
+) -> Result<(), TelemetryError> {
+    tx.execute(
+        "INSERT OR REPLACE INTO rollup_state (level, watermark) VALUES (?1, ?2)",
+        params![level, watermark.as_millis()],
+    )?;
+    Ok(())
 }
 
 fn rewind_watermark(
