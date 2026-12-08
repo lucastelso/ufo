@@ -381,6 +381,16 @@ async fn profiles_switch_cleanly_and_firmware_defaults_come_back() {
     let manager = h.manager().await;
     manager.toggle_gmode().await.unwrap();
     assert_eq!(thermal(&h.mock), ThermalProfile::Balanced, "G-Mode off");
+    assert_eq!(
+        manager
+            .get_state()
+            .await
+            .unwrap()
+            .thermal_profile
+            .as_deref(),
+        Some("balanced"),
+        "the state reflects the change without waiting for a sample"
+    );
     manager.toggle_gmode().await.unwrap();
     assert_eq!(thermal(&h.mock), ThermalProfile::Performance, "G-Mode on");
 
