@@ -331,7 +331,7 @@ pub fn capabilities(caps: &CapabilitiesDto, limits: &LimitsDto) -> String {
         "\nallowed ranges (hardware ∩ safety policy ∩ firmware ceiling)"
     );
     let mut line = |label: &str, value: String| {
-        let _ = writeln!(out, "  {label:<10}{value}");
+        let _ = writeln!(out, "  {label:<12}{value}");
     };
     match (&limits.cpu_pl1, limits.cpu_pl2_max_w) {
         (Some(pl1), Some(pl2)) => line(

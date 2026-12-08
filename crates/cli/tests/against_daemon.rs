@@ -132,8 +132,8 @@ async fn status_and_caps_describe_the_machine() {
     for expected in [
         "profiles    low-power quiet balanced balanced-performance performance custom",
         "fan         1: CPU Fan, max 4800 RPM, boost control",
-        "CPU       PL1 15 W–60 W, PL2 up to 80 W",
-        "GPU       power 35 W–95 W",
+        "CPU         PL1 15 W–60 W, PL2 up to 80 W",
+        "GPU         power 35 W–95 W",
     ] {
         assert!(caps.contains(expected), "missing {expected:?} in\n{caps}");
     }
