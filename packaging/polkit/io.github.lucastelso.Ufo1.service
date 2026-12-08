@@ -1,0 +1,6 @@
+# D-Bus activation: a client calling io.github.lucastelso.Ufo1 starts ufod.service.
+[D-BUS Service]
+Name=io.github.lucastelso.Ufo1
+Exec=/bin/false
+User=root
+SystemdService=ufod.service

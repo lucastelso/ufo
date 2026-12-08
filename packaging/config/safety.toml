@@ -1,0 +1,54 @@
+# /etc/ufo/safety.toml — hard limits enforced by ufod.
+#
+# Every request must fit the intersection of these limits, the limits reported by the
+# hardware and, unless allow_above_factory is true, the highest values the firmware itself
+# programmed. Requests outside that range are rejected with the effective range; nothing is
+# clamped silently. Only root can edit this file; it is never changed over D-Bus.
+#
+# If this file exists but is invalid, ufod stays observe-only and reports why
+# (`ufoctl status`). Restart ufod after editing: `sudo systemctl restart ufod`.
+# The values below are the built-in defaults.
+
+[cpu]
+# Below about 15 W sustained, the system may freeze from extreme throttling.
+pl1_min_w = 15.0
+pl1_max_w = 120.0
+pl2_max_w = 160.0
+# When false, PL1/PL2 never exceed what the firmware itself has programmed.
+allow_above_factory = false
+
+[gpu]
+# NVML reports a 1 W floor, which is not usable in practice.
+power_min_w = 35.0
+power_max_w = 120.0
+# Lowest locked-clock maximum accepted, in MHz.
+clock_floor_mhz = 600
+
+[fans]
+# Lowest raw fan boost (0–255) accepted.
+custom_min_boost = 0
+# Manual boost only together with the custom platform profile.
+boost_requires_custom = true
+
+[watchdog]
+# Custom settings and experiments are aborted when a temperature stays at or above these
+# thresholds for sustain_s seconds; ufod then returns to balanced with the firmware values.
+cpu_critical_c = 95.0
+gpu_critical_c = 86.0
+sustain_s = 10
+hysteresis_c = 3.0
+# New experiments and custom profiles are refused for this long after a trip.
+cooldown_s = 60
+
+[experiment]
+default_timeout_s = 30
+max_timeout_s = 300
+
+[reconcile]
+# How often settings changed by other agents are checked and re-applied.
+interval_s = 5
+# After this many reverts within window_s, ufod stops re-applying and reports contention.
+max_reverts = 3
+window_s = 300
+# follow: accept profile changes from the desktop slider; reassert: restore ufo's profile.
+platform_profile = "follow"

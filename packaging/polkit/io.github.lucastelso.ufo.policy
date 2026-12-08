@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+  Actions checked by ufod. Reading state and telemetry needs no authorization, and reverting
+  an experiment is always allowed. Administrators can change these defaults with rules in
+  /etc/polkit-1/rules.d.
+-->
+<policyconfig>
+  <vendor>ufo</vendor>
+  <vendor_url>https://github.com/lucastelso/ufo</vendor_url>
+
+  <!-- Switching between firmware and already confirmed profiles needs no password for the
+       active session, which is what makes desktop and gamemode integration possible. -->
+  <action id="io.github.lucastelso.ufo.apply-profile">
+    <description>Apply a thermal profile</description>
+    <description xml:lang="pt_BR">Aplicar um perfil térmico</description>
+    <message>Authentication is required to change the thermal profile</message>
+    <message xml:lang="pt_BR">É necessário autenticar para mudar o perfil térmico</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="io.github.lucastelso.ufo.experiment">
+    <description>Try new power, fan and GPU settings</description>
+    <description xml:lang="pt_BR">Testar novos ajustes de potência, ventoinhas e GPU</description>
+    <message>Authentication is required to try new hardware settings</message>
+    <message xml:lang="pt_BR">É necessário autenticar para testar novos ajustes de hardware</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+
+  <action id="io.github.lucastelso.ufo.manage-profiles">
+    <description>Save, delete and boot-validate profiles</description>
+    <description xml:lang="pt_BR">Salvar, apagar e validar perfis para o boot</description>
+    <message>Authentication is required to manage hardware profiles</message>
+    <message xml:lang="pt_BR">É necessário autenticar para gerenciar perfis de hardware</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

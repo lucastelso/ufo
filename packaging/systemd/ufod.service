@@ -1,0 +1,70 @@
+# ufod is the only part of ufo that writes to the hardware. Clients talk to it over the system
+# D-Bus and polkit authorizes every change, so the sandbox below only has to leave room for the
+# sysfs attributes it controls, the NVIDIA device nodes and the system bus.
+
+[Unit]
+Description=ufo thermal, fan and power control daemon
+Documentation=https://github.com/lucastelso/ufo
+After=dbus.service polkit.service systemd-modules-load.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+BusName=io.github.lucastelso.Ufo1
+ExecStart=/usr/bin/ufod
+Restart=on-failure
+RestartSec=2s
+# The daemon feeds the watchdog only while samples keep arriving, so a hardware call that hangs
+# gets it restarted; a restart rolls back any running experiment.
+WatchdogSec=30s
+# Stopping rolls back a running experiment before exiting.
+TimeoutStopSec=30s
+
+StateDirectory=ufo
+StateDirectoryMode=0700
+ConfigurationDirectory=ufo
+UMask=0077
+
+# Filesystem: everything read-only except the state directory and the sysfs subtrees written
+# to (platform profile and fan boost of alienware-wmi, the RAPL MSR zone, intel_pstate turbo).
+# A leading "-" tolerates machines that lack a subtree.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ReadWritePaths=-/sys/devices/platform
+ReadWritePaths=-/sys/devices/virtual/powercap/intel-rapl
+ReadWritePaths=-/sys/devices/system/cpu/intel_pstate
+
+# Devices: only the NVIDIA control nodes (major 195), for NVML.
+DevicePolicy=closed
+DeviceAllow=char-nvidia rw
+
+# No network: the system bus, the journal and sd_notify are Unix sockets.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+
+# NVML privileged calls (GPU power limit, locked clocks) are checked by the driver against
+# CAP_SYS_ADMIN; sysfs attributes are root-owned and need no capability.
+CapabilityBoundingSet=CAP_SYS_ADMIN
+NoNewPrivileges=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+KeyringMode=private
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

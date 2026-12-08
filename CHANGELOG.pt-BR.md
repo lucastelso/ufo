@@ -73,5 +73,9 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   perguntam se as configurações devem ser mantidas antes do prazo. O `doctor` mostra o estado do
   daemon, os módulos do kernel, os handlers de platform profile, o piso de frequência da CPU
   imposto pelo tuned, a NVML e os serviços concorrentes. Recusa rodar como root.
+- Empacotamento: `ufod.service` endurecido (exposição 1,3 no `systemd-analyze security`),
+  ações do polkit, política do barramento de sistema, arquivo de ativação D-Bus e o
+  `/etc/ufo/safety.toml` padrão, conferidos contra o código por testes; `docs/INSTALL.pt-BR.md`
+  com instalação manual, migração do AWCC e os passos de validação no hardware.
 - Documentação bilíngue: inglês por padrão, com versão em português (pt-BR) ao lado de cada
   documento.

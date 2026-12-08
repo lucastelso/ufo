@@ -32,6 +32,8 @@ Linux.
 
 ## Usage
 
+Installation, migration from AWCC and validation on the hardware: [docs/INSTALL.md](docs/INSTALL.md).
+
 `ufoctl` runs as your user; ufod asks polkit when a change needs authorization.
 
 ```sh
