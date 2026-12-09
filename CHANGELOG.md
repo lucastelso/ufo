@@ -94,6 +94,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Bilingual documentation: English by default, with a Portuguese (pt-BR) version alongside
   each document.
 
+- Live control without a profile (ADR-015): the `SetManual` D-Bus method and `ufoctl set`
+  (`--fan N=PERCENT|auto`, `--pl1/--pl2`, `--gpu-power`, `--gpu-clocks`, `--turbo`, `--auto`).
+  Settings within the factory values apply at once; beyond them they run as an experiment. New
+  polkit action `io.github.lucastelso.ufo.tune`, allowed to the active session.
+- `ActiveProfileDto` and `ExperimentDto` carry their settings, and `LimitsDto` the thermal
+  watchdog thresholds. These changes alter the D-Bus signatures: update the daemon, the CLI and
+  the GUI together.
+- `ufoctl` shows fan boost in percent as well as the raw value.
+
 ### Fixed
 
 - Services that are not installed (such as `power-profiles-daemon` on Fedora, which ships

@@ -7,12 +7,13 @@ use anyhow::Context;
 use futures_util::StreamExt;
 use serde_json::json;
 use tokio::sync::oneshot;
-use ufo_core::dbus::{MetricValueDto, SampleDto};
+use ufo_core::dbus::{MetricValueDto, ProfileSpecDto, SampleDto};
 use zbus::Connection;
 
 use crate::args::{Command, ExperimentAction, GmodeAction, ProfileAction, TelemetryAction};
 use crate::format;
 use crate::proxy::{ExperimentEndedStream, ManagerProxy, TelemetryProxy};
+use crate::spec::merge_manual;
 
 /// Whether `experiment start` and `profile try` may ask for confirmation on the terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +109,61 @@ pub async fn execute(
         Command::Profile { action } => profile(action, &manager, json, interaction, out).await,
         Command::Experiment { action } => {
             experiment(action, &manager, json, interaction, out).await
+        }
+        Command::Set {
+            spec,
+            fans,
+            auto,
+            timeout,
+            no_wait,
+        } => {
+            let dto = if *auto {
+                ProfileSpecDto::default()
+            } else {
+                if spec.is_empty() && fans.is_empty() {
+                    anyhow::bail!(
+                        "give at least one setting, for example --fan 1=50% or --pl1 35 --pl2 \
+                         45; --auto returns everything to the firmware"
+                    );
+                }
+                let current = manager
+                    .get_state()
+                    .await?
+                    .active_profile
+                    .map(|a| a.spec)
+                    .unwrap_or_default();
+                merge_manual(&current, &spec.to_dto(), fans)
+            };
+            // Subscribed before the call, so an immediate rollback is not missed.
+            let ended = manager.receive_experiment_ended().await?;
+            let (mode, id) = manager.set_manual(&dto, timeout.unwrap_or(0)).await?;
+            match mode.as_str() {
+                "experiment" => {
+                    if !json {
+                        writeln!(
+                            out,
+                            "applied beyond the factory values: {}",
+                            format::describe_spec(&dto)
+                        )?;
+                    }
+                    let interaction = if *no_wait {
+                        Interaction::NoWait
+                    } else {
+                        interaction
+                    };
+                    follow_experiment(&manager, ended, &id, json, interaction, out).await
+                }
+                "released" => done(
+                    out,
+                    json,
+                    "manual settings released; the firmware is in charge",
+                ),
+                _ => done(
+                    out,
+                    json,
+                    &format!("applied: {}", format::describe_spec(&dto)),
+                ),
+            }
         }
         Command::Telemetry { action } => telemetry(action, connection, json, out).await,
         Command::Doctor => anyhow::bail!("doctor runs without a daemon connection"),

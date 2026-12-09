@@ -290,6 +290,33 @@ Todas aceitas em 2026-12-06.
     para o trabalho no frontend.
 - **Consequências:** UI e gráficos ricos, ao custo de mais RAM e da dependência de WebKitGTK.
 
+### ADR-015 — Controle ao vivo e o envelope de fábrica
+
+- **Contexto:** o AWCC muda a velocidade das ventoinhas na hora, e o usuário espera o mesmo para
+  ventoinhas e limites de potência sem salvar um perfil. A invariante 4 pede um timer de
+  confirmação para mudanças experimentais.
+- **Decisão:**
+  - `SetManual(spec)` substitui os ajustes manuais pelo conjunto completo de knobs que o chamador
+    quer. Um spec vazio devolve todos os knobs ao firmware.
+  - Um spec *dentro do envelope de fábrica* é aplicado na hora, como um perfil confirmado. O
+    envelope guarda o que o próprio firmware programa: o teto de CPU aprendido (ou a linha de base
+    do boot), o limite de potência padrão da GPU informado pelo driver e o estado do turbo no
+    boot. Estar dentro significa PL1/PL2 e watts da GPU iguais ou abaixo desses valores, turbo
+    desligado ou como estava; o reforço das ventoinhas (somado à curva do EC) e os locked clocks
+    (um teto) sempre se qualificam. Um knob cujo valor de fábrica é desconhecido nunca se
+    qualifica.
+  - O que passa do envelope (só possível quando um administrador define
+    `allow_above_factory = true`, ou para um limite de GPU acima do padrão) roda como experimento
+    com o timer de sempre e também exige a ação polkit `experiment`.
+  - Um novo pedido substitui um experimento ad hoc em andamento revertendo-o antes, para que um
+    snapshot nunca misture dois pedidos. Testar um perfil salvo bloqueia ajustes manuais até o
+    teste acabar.
+  - Ajustes manuais armam o watchdog térmico como qualquer ajuste customizado, são reconciliados
+    como um perfil e nunca são restaurados no boot.
+- **Consequências:** os sliders da interface e o `ufoctl set` funcionam sem senha e sem contagem
+  regressiva no caso comum, enquanto mudanças que poderiam esquentar a máquina além do
+  comportamento de fábrica mantêm o dead-man's switch.
+
 ## 3. Contrato D-Bus (rascunho v1)
 
 - **Nome:** `io.github.lucastelso.Ufo1`
@@ -306,6 +333,7 @@ Todas aceitas em 2026-12-06.
 | `ApplyProfile(name: s)` | método | `…ufo.apply-profile` |
 | `ToggleGMode()` | método | `…ufo.apply-profile` |
 | `RestoreFirmwareDefaults()` | método | `…ufo.apply-profile` |
+| `SetManual(spec: ProfileSpec, timeout_s: u) → (mode: s, id: s)` | método | `…ufo.tune`, mais `…ufo.experiment` além dos valores de fábrica |
 | `StartExperiment(spec: ProfileSpec, timeout_s: u) → id: s` | método | `…ufo.experiment` |
 | `TryProfile(name: s, timeout_s: u) → id: s` | método | `…ufo.experiment` |
 | `ConfirmExperiment(id: s)` | método | quem iniciou o experimento ou `…ufo.experiment` |
@@ -365,11 +393,13 @@ publicado.
 | Ação | `allow_any` | `allow_inactive` | `allow_active` |
 |---|---|---|---|
 | `io.github.lucastelso.ufo.apply-profile` | `auth_admin` | `auth_admin` | `yes` |
+| `io.github.lucastelso.ufo.tune` | `auth_admin` | `auth_admin` | `yes` |
 | `io.github.lucastelso.ufo.experiment` | `auth_admin` | `auth_admin` | `auth_admin_keep` |
 | `io.github.lucastelso.ufo.manage-profiles` | `auth_admin` | `auth_admin` | `auth_admin_keep` |
 
 O `allow_active=yes` em `apply-profile` permite trocar perfis já confirmados sem senha, o que
-viabiliza a integração com o gamemode. Administradores locais podem ajustar via
+viabiliza a integração com o gamemode; o `allow_active=yes` em `tune` faz o mesmo para ajustes ao
+vivo dentro dos valores de fábrica (ADR-015). Administradores locais podem ajustar via
 `/etc/polkit-1/rules.d`.
 
 ## 4. `safety.toml` (rascunho)

@@ -24,6 +24,21 @@
     </defaults>
   </action>
 
+  <!-- Live settings within the factory values (more fan, fewer watts, capped GPU clocks) can
+       only cool the machine down, so the active session changes them like AWCC does. Going
+       beyond the factory values also needs the experiment action below. -->
+  <action id="io.github.lucastelso.ufo.tune">
+    <description>Adjust fans and power limits live</description>
+    <description xml:lang="pt_BR">Ajustar ventoinhas e limites de potência ao vivo</description>
+    <message>Authentication is required to adjust fans and power limits</message>
+    <message xml:lang="pt_BR">É necessário autenticar para ajustar ventoinhas e limites de potência</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
   <action id="io.github.lucastelso.ufo.experiment">
     <description>Try new power, fan and GPU settings</description>
     <description xml:lang="pt_BR">Testar novos ajustes de potência, ventoinhas e GPU</description>

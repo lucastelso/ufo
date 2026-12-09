@@ -54,6 +54,8 @@ pub enum RollbackReason {
     Suspend,
     DaemonRestart,
     Shutdown,
+    /// Replaced by new manual settings.
+    Replaced,
 }
 
 impl fmt::Display for RollbackReason {
@@ -66,6 +68,7 @@ impl fmt::Display for RollbackReason {
             RollbackReason::Suspend => "suspend",
             RollbackReason::DaemonRestart => "daemon_restart",
             RollbackReason::Shutdown => "shutdown",
+            RollbackReason::Replaced => "replaced",
         })
     }
 }

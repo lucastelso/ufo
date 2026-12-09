@@ -13,12 +13,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ufo_core::boot::{BOOT_STABILIZATION, BootDecision, BootSentinel, decide_boot_restore};
 use ufo_core::capabilities::Capabilities;
-use ufo_core::dbus::{ActiveProfileDto, ExperimentDto, LimitsDto, ProfileDto, WattRangeDto};
+use ufo_core::dbus::{
+    ActiveProfileDto, ExperimentDto, LimitsDto, ProfileDto, ProfileSpecDto, WattRangeDto,
+};
 use ufo_core::experiment::{
     Experiment, ExperimentId, PersistedExperiment, RecoveryAction, RollbackReason, recovery_action,
 };
 use ufo_core::power::{CpuPowerLimits, PowerSource, power_matches};
-use ufo_core::profile::{Profile, ProfileName, ProfileSpec};
+use ufo_core::profile::{FactoryEnvelope, Profile, ProfileName, ProfileSpec};
 use ufo_core::reconcile::{Knob, ReconcileConfig, ReconcileDecision, Reconciler};
 use ufo_core::safety::{SafetyPolicy, ValidationContext};
 use ufo_core::thermal::ThermalProfile;
@@ -151,6 +153,17 @@ impl Control {
         }
     }
 
+    /// What the firmware itself programs: the learned ceiling (or the boot baseline), the
+    /// driver's default GPU limit and the turbo state found at boot.
+    fn factory(&self, caps: &Capabilities) -> FactoryEnvelope {
+        let baseline = self.baseline.as_ref();
+        FactoryEnvelope {
+            cpu_limits: self.ceiling().or(baseline.and_then(|b| b.cpu_limits)),
+            gpu_power_limit: caps.gpu.as_ref().and_then(|g| g.default_power_limit),
+            turbo: baseline.and_then(|b| b.turbo),
+        }
+    }
+
     fn ceiling(&self) -> Option<CpuPowerLimits> {
         self.ceilings.by_bios.get(&self.bios_key).copied()
     }
@@ -243,6 +256,7 @@ impl Control {
         let active = self.active.as_ref().map(|a| ActiveProfileDto {
             name: a.name.as_ref().map(ToString::to_string).unwrap_or_default(),
             custom: !a.spec.is_firmware_only(),
+            spec: ProfileSpecDto::from(&a.spec),
         });
         ControlView {
             active,
@@ -250,6 +264,7 @@ impl Control {
                 id: r.experiment.id().to_string(),
                 deadline_ms: r.deadline_ms,
                 profile: r.profile.as_ref().map(ToString::to_string),
+                spec: ProfileSpecDto::from(&r.spec),
             }),
             watchdog_armed: self.watchdog.is_armed(),
             cooldown_until: self.cooldown_until.filter(|until| *until > Instant::now()),

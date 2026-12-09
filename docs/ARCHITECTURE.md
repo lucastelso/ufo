@@ -290,6 +290,31 @@ All accepted on 2026-12-06.
   - Outside Tauri, a clearly labeled demo backend serves synthetic data for frontend work.
 - **Consequences:** rich UI and charts, at the cost of more RAM and a WebKitGTK dependency.
 
+### ADR-015 — Live control and the factory envelope
+
+- **Context:** AWCC changes fan speed on the spot, and users expect the same for fans and power
+  limits without saving a profile. Invariant 4 asks for a confirmation timer on experimental
+  changes.
+- **Decision:**
+  - `SetManual(spec)` replaces the manual settings with the complete set of knobs the caller
+    wants. An empty spec hands every knob back to the firmware.
+  - A spec *within the factory envelope* applies at once, like a confirmed profile. The
+    envelope holds what the firmware itself programs: the learned CPU ceiling (or the boot
+    baseline), the driver's default GPU power limit and the boot turbo state. Within it means
+    PL1/PL2 and GPU watts at or below those values, turbo off or as found; fan boost (added to the
+    EC curve) and locked clocks (a cap) always qualify. A knob whose factory value is unknown
+    never does.
+  - Anything beyond the envelope (only possible when an administrator sets
+    `allow_above_factory = true`, or for a GPU limit above its default) runs as an experiment
+    with the usual timer and needs the `experiment` polkit action as well.
+  - A new request replaces a running ad-hoc experiment by rolling it back first, so a snapshot
+    never mixes two requests. Trying a saved profile blocks manual changes until it ends.
+  - Manual settings arm the thermal watchdog like any custom setting, are reconciled like a
+    profile and are never restored at boot.
+- **Consequences:** sliders in the GUI and `ufoctl set` work without a password and without a
+  countdown in the common case, while changes that could heat the machine beyond its factory
+  behaviour keep the dead-man's switch.
+
 ## 3. D-Bus contract (draft v1)
 
 - **Name:** `io.github.lucastelso.Ufo1`
@@ -306,6 +331,7 @@ All accepted on 2026-12-06.
 | `ApplyProfile(name: s)` | method | `…ufo.apply-profile` |
 | `ToggleGMode()` | method | `…ufo.apply-profile` |
 | `RestoreFirmwareDefaults()` | method | `…ufo.apply-profile` |
+| `SetManual(spec: ProfileSpec, timeout_s: u) → (mode: s, id: s)` | method | `…ufo.tune`, plus `…ufo.experiment` beyond the factory values |
 | `StartExperiment(spec: ProfileSpec, timeout_s: u) → id: s` | method | `…ufo.experiment` |
 | `TryProfile(name: s, timeout_s: u) → id: s` | method | `…ufo.experiment` |
 | `ConfirmExperiment(id: s)` | method | whoever started the experiment, or `…ufo.experiment` |
@@ -362,11 +388,13 @@ is emitted only when `State` differs from the last one published.
 | Action | `allow_any` | `allow_inactive` | `allow_active` |
 |---|---|---|---|
 | `io.github.lucastelso.ufo.apply-profile` | `auth_admin` | `auth_admin` | `yes` |
+| `io.github.lucastelso.ufo.tune` | `auth_admin` | `auth_admin` | `yes` |
 | `io.github.lucastelso.ufo.experiment` | `auth_admin` | `auth_admin` | `auth_admin_keep` |
 | `io.github.lucastelso.ufo.manage-profiles` | `auth_admin` | `auth_admin` | `auth_admin_keep` |
 
 `allow_active=yes` on `apply-profile` allows switching between already confirmed profiles
-without a password, which enables the gamemode integration. Local administrators can adjust
+without a password, which enables the gamemode integration; `allow_active=yes` on `tune` does
+the same for live settings within the factory values (ADR-015). Local administrators can adjust
 this through `/etc/polkit-1/rules.d`.
 
 ## 4. `safety.toml` (draft)

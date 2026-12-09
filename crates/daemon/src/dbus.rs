@@ -124,6 +124,29 @@ impl ManagerIface {
             .await
     }
 
+    /// Replaces the manual settings with `spec`, the complete set of knobs to keep. Within the
+    /// factory values it applies at once; beyond them it starts an experiment rolled back after
+    /// `timeout_s` (0 for the default); an empty spec returns every knob to the firmware.
+    /// Returns `(mode, experiment_id)` with mode `direct`, `experiment` or `released`.
+    async fn set_manual(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        spec: ProfileSpecDto,
+        timeout_s: u32,
+    ) -> Result<(String, String), UfoError> {
+        let spec = ProfileSpec::try_from(spec).map_err(|e| UfoError::InvalidArgs(e.to_string()))?;
+        self.authorize(&header, Action::Tune).await?;
+        let experiment = self.inner.manual_needs_experiment(&spec).await;
+        if experiment {
+            self.authorize(&header, Action::Experiment).await?;
+        }
+        let outcome = self
+            .inner
+            .set_manual(spec, timeout_s, sender(&header), experiment)
+            .await?;
+        Ok(outcome.to_wire())
+    }
+
     /// Runs a saved profile as an experiment; confirming it marks the profile confirmed.
     async fn try_profile(
         &self,

@@ -46,6 +46,9 @@ ufoctl status                      # configurações, leituras e por que mudanç
 ufoctl caps                        # hardware e as faixas que um pedido precisa respeitar
 ufoctl doctor                      # problemas comuns: AWCC, tuned, módulos faltando…
 ufoctl gmode toggle
+ufoctl set --fan 1=50% --fan 2=50%   # ao vivo, como no AWCC: aplica na hora
+ufoctl set --pl1 35 --pl2 45         # soma limites de CPU às ventoinhas
+ufoctl set --auto                    # tudo de volta ao firmware
 ufoctl experiment start --pl1 35 --pl2 45 --timeout 60   # volta atrás se você não confirmar
 ufoctl profile save frio --pl1 35 --pl2 45
 ufoctl profile try frio            # confirmar marca o perfil como confirmado

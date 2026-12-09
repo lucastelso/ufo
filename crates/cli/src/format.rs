@@ -9,6 +9,7 @@ use ufo_core::dbus::{
     CapabilitiesDto, EventDto, LimitsDto, ProfileDto, ProfileSpecDto, RaplLimitsDto, SampleDto,
     SeriesDto, StateDto,
 };
+use ufo_core::units::FanBoost;
 
 pub fn watts(value: f64) -> String {
     if value.fract().abs() < 1e-9 {
@@ -56,7 +57,8 @@ pub fn describe_spec(spec: &ProfileSpecDto) -> String {
         parts.push(format!("turbo {}", if turbo { "on" } else { "off" }));
     }
     for fan in &spec.fan_boost {
-        parts.push(format!("fan {} boost {}", fan.fan, fan.boost));
+        let percent = FanBoost::new(fan.boost).to_percent().get();
+        parts.push(format!("fan {} boost {} ({percent} %)", fan.fan, fan.boost));
     }
     if let Some(limit) = spec.gpu_power_limit_w {
         parts.push(format!("GPU {}", watts(limit)));
@@ -539,6 +541,7 @@ mod tests {
                 id: "00000000000000ab".to_owned(),
                 deadline_ms: 30_000,
                 profile: None,
+                spec: ProfileSpecDto::default(),
             }),
             watchdog: WatchdogDto {
                 armed: true,

@@ -27,6 +27,7 @@ fn polkit_defines_every_action_with_the_documented_defaults() {
     let policy = packaging("polkit/io.github.lucastelso.ufo.policy");
     for (action, allow_active) in [
         (Action::ApplyProfile, "yes"),
+        (Action::Tune, "yes"),
         (Action::Experiment, "auth_admin_keep"),
         (Action::ManageProfiles, "auth_admin_keep"),
     ] {
@@ -42,7 +43,7 @@ fn polkit_defines_every_action_with_the_documented_defaults() {
         assert!(block.contains("<allow_any>auth_admin</allow_any>"));
         assert!(block.contains("<allow_inactive>auth_admin</allow_inactive>"));
     }
-    assert_eq!(policy.matches("<action id=").count(), 3);
+    assert_eq!(policy.matches("<action id=").count(), 4);
 }
 
 #[test]

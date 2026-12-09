@@ -53,7 +53,11 @@ const state = (): StateDto => ({
     { unit: "tuned-ppd.service", installed: true, active_state: "active", blocks_control: false },
     { unit: "power-profiles-daemon.service", installed: false, active_state: "inactive", blocks_control: false },
   ],
-  active_profile: { name: profile, custom: false },
+  active_profile: {
+    name: profile,
+    custom: false,
+    spec: { thermal_profile: profile, turbo: null, cpu_limits: null, gpu_power_limit_w: null, gpu_locked_clocks: null, fan_boost: [] },
+  },
   experiment: null,
   watchdog: { armed: false, cooldown_s: 0 },
   contended: [],
@@ -89,6 +93,8 @@ const limits: LimitsDto = {
   fan_boost_requires_custom: true,
   experiment_default_timeout_s: 30,
   experiment_max_timeout_s: 300,
+  cpu_critical_c: 95,
+  gpu_critical_c: 86,
 };
 
 const builtin = (name: string): ProfileDto => ({
