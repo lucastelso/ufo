@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use clap::Args;
 use ufo_core::dbus::{ClockRangeDto, CpuLimitsDto, FanBoostDto, ProfileSpecDto};
+use ufo_core::units::{FanBoost, Percent};
 
 #[derive(Debug, Clone, Default, PartialEq, Args)]
 pub struct SpecArgs {
@@ -92,6 +93,78 @@ pub fn parse_fan_boost(value: &str) -> Result<FanBoostDto, String> {
     })
 }
 
+/// One `--fan` of `ufoctl set`: a boost, or `None` to hand the fan back to the firmware curve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ManualFan {
+    pub fan: u8,
+    pub boost: Option<u8>,
+}
+
+/// `FAN=PERCENT` (`1=50%`, `1=50`) or `FAN=auto`.
+pub fn parse_fan_percent(value: &str) -> Result<ManualFan, String> {
+    let (fan, level) = value
+        .split_once('=')
+        .ok_or_else(|| format!("expected FAN=PERCENT or FAN=auto, got {value:?}"))?;
+    let fan = fan
+        .trim()
+        .parse()
+        .map_err(|_| format!("{fan:?} is not a fan number"))?;
+    let level = level.trim();
+    if level.eq_ignore_ascii_case("auto") {
+        return Ok(ManualFan { fan, boost: None });
+    }
+    let percent = level
+        .strip_suffix('%')
+        .unwrap_or(level)
+        .trim()
+        .parse::<u8>()
+        .ok()
+        .and_then(|p| Percent::new(p).ok())
+        .ok_or_else(|| format!("{level:?} is not a percentage between 0 and 100"))?;
+    Ok(ManualFan {
+        fan,
+        boost: Some(FanBoost::from_percent(percent).get()),
+    })
+}
+
+/// The manual settings after `ufoctl set`: `given` and `fans` on top of `current`. Fan boost
+/// needs the custom platform profile, so it is selected with the first fan and dropped with the
+/// last one unless a profile was given explicitly.
+pub fn merge_manual(
+    current: &ProfileSpecDto,
+    given: &ProfileSpecDto,
+    fans: &[ManualFan],
+) -> ProfileSpecDto {
+    let mut spec = current.clone();
+    if given.thermal_profile.is_some() {
+        spec.thermal_profile.clone_from(&given.thermal_profile);
+    }
+    spec.turbo = given.turbo.or(spec.turbo);
+    spec.cpu_limits = given.cpu_limits.or(spec.cpu_limits);
+    spec.gpu_power_limit_w = given.gpu_power_limit_w.or(spec.gpu_power_limit_w);
+    spec.gpu_locked_clocks = given.gpu_locked_clocks.or(spec.gpu_locked_clocks);
+    let had_fans = !spec.fan_boost.is_empty();
+    let requested = given.fan_boost.iter().map(|f| ManualFan {
+        fan: f.fan,
+        boost: Some(f.boost),
+    });
+    for ManualFan { fan, boost } in requested.chain(fans.iter().copied()) {
+        spec.fan_boost.retain(|f| f.fan != fan);
+        if let Some(boost) = boost {
+            spec.fan_boost.push(FanBoostDto { fan, boost });
+        }
+    }
+    spec.fan_boost.sort_by_key(|f| f.fan);
+    if given.thermal_profile.is_none() {
+        if !spec.fan_boost.is_empty() {
+            spec.thermal_profile = Some("custom".to_owned());
+        } else if had_fans && spec.thermal_profile.as_deref() == Some("custom") {
+            spec.thermal_profile = None;
+        }
+    }
+    spec
+}
+
 /// Durations such as `90s`, `15m`, `2h` or `7d`.
 pub fn parse_span(value: &str) -> Result<Duration, String> {
     let value = value.trim();
@@ -138,6 +211,98 @@ mod tests {
         assert_eq!(dto.fan_boost, vec![FanBoostDto { fan: 1, boost: 200 }]);
         assert!(!args.is_empty());
         assert!(SpecArgs::default().is_empty());
+    }
+
+    #[test]
+    fn fans_are_set_in_percent_or_handed_back() {
+        assert_eq!(
+            parse_fan_percent("1=50%"),
+            Ok(ManualFan {
+                fan: 1,
+                boost: Some(128)
+            })
+        );
+        assert_eq!(
+            parse_fan_percent("2=100"),
+            Ok(ManualFan {
+                fan: 2,
+                boost: Some(255)
+            })
+        );
+        assert_eq!(
+            parse_fan_percent("2=AUTO"),
+            Ok(ManualFan {
+                fan: 2,
+                boost: None
+            })
+        );
+        assert!(parse_fan_percent("1=101%").is_err());
+        assert!(parse_fan_percent("1").is_err());
+    }
+
+    #[test]
+    fn manual_settings_merge_and_follow_the_fans_with_the_custom_profile() {
+        let cpu = ProfileSpecDto {
+            cpu_limits: Some(CpuLimitsDto {
+                pl1_w: 35.0,
+                pl2_w: 45.0,
+            }),
+            ..ProfileSpecDto::default()
+        };
+        let fan = |fan, boost| ManualFan {
+            fan,
+            boost: Some(boost),
+        };
+        let with_fans = merge_manual(&cpu, &ProfileSpecDto::default(), &[fan(2, 50), fan(1, 20)]);
+        assert_eq!(with_fans.thermal_profile.as_deref(), Some("custom"));
+        assert_eq!(with_fans.cpu_limits, cpu.cpu_limits, "kept");
+        assert_eq!(
+            with_fans.fan_boost,
+            vec![
+                FanBoostDto { fan: 1, boost: 20 },
+                FanBoostDto { fan: 2, boost: 50 }
+            ]
+        );
+
+        let one_back = merge_manual(
+            &with_fans,
+            &ProfileSpecDto::default(),
+            &[ManualFan {
+                fan: 1,
+                boost: None,
+            }],
+        );
+        assert_eq!(one_back.fan_boost, vec![FanBoostDto { fan: 2, boost: 50 }]);
+        assert_eq!(one_back.thermal_profile.as_deref(), Some("custom"));
+
+        let all_back = merge_manual(
+            &one_back,
+            &ProfileSpecDto::default(),
+            &[ManualFan {
+                fan: 2,
+                boost: None,
+            }],
+        );
+        assert!(all_back.fan_boost.is_empty());
+        assert_eq!(
+            all_back.thermal_profile, None,
+            "custom only served the fans"
+        );
+        assert_eq!(all_back.cpu_limits, cpu.cpu_limits);
+
+        let lower = merge_manual(
+            &cpu,
+            &ProfileSpecDto {
+                cpu_limits: Some(CpuLimitsDto {
+                    pl1_w: 25.0,
+                    pl2_w: 30.0,
+                }),
+                ..ProfileSpecDto::default()
+            },
+            &[],
+        );
+        assert_eq!(lower.cpu_limits.map(|c| c.pl1_w), Some(25.0));
+        assert_eq!(lower.thermal_profile, None);
     }
 
     #[test]

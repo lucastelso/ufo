@@ -22,6 +22,8 @@ pub trait Manager {
     fn toggle_gmode(&self) -> zbus::Result<()>;
     fn restore_firmware_defaults(&self) -> zbus::Result<()>;
     fn start_experiment(&self, spec: &ProfileSpecDto, timeout_s: u32) -> zbus::Result<String>;
+    /// Returns `(mode, experiment_id)`; mode is `direct`, `experiment` or `released`.
+    fn set_manual(&self, spec: &ProfileSpecDto, timeout_s: u32) -> zbus::Result<(String, String)>;
     fn try_profile(&self, name: &str, timeout_s: u32) -> zbus::Result<String>;
     fn confirm_experiment(&self, id: &str) -> zbus::Result<()>;
     fn revert_experiment(&self, id: &str) -> zbus::Result<()>;

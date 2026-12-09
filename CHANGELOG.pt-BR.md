@@ -95,6 +95,15 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Documentação bilíngue: inglês por padrão, com versão em português (pt-BR) ao lado de cada
   documento.
 
+- Controle ao vivo sem perfil (ADR-015): o método D-Bus `SetManual` e o `ufoctl set`
+  (`--fan N=PORCENTO|auto`, `--pl1/--pl2`, `--gpu-power`, `--gpu-clocks`, `--turbo`, `--auto`).
+  Ajustes dentro dos valores de fábrica são aplicados na hora; além deles, rodam como
+  experimento. Nova ação polkit `io.github.lucastelso.ufo.tune`, liberada para a sessão ativa.
+- `ActiveProfileDto` e `ExperimentDto` trazem seus ajustes, e o `LimitsDto` os limiares do
+  watchdog térmico. Essas mudanças alteram as assinaturas D-Bus: atualize daemon, CLI e interface
+  juntos.
+- O `ufoctl` mostra o reforço das ventoinhas em porcentagem, além do valor bruto.
+
 ### Corrigido
 
 - Serviços não instalados (como o `power-profiles-daemon` no Fedora, que traz o `tuned-ppd` no

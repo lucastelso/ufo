@@ -45,10 +45,13 @@ ufoctl status                      # settings, readings, why changes may be refu
 ufoctl caps                        # hardware and the ranges a request must fit
 ufoctl doctor                      # common problems: AWCC, tuned, missing modules…
 ufoctl gmode toggle
+ufoctl set --fan 1=50% --fan 2=50%   # live, like AWCC: applies at once
+ufoctl set --pl1 35 --pl2 45         # adds CPU limits to the fans
+ufoctl set --auto                    # everything back to the firmware
 ufoctl experiment start --pl1 35 --pl2 45 --timeout 60   # rolls back unless you keep it
-ufoctl profile save cool --pl1 35 --pl2 45
-ufoctl profile try cool            # confirming it marks the profile confirmed
-ufoctl profile boot-validate cool  # restore it at boot
+ufoctl profile save chill --pl1 35 --pl2 45
+ufoctl profile try chill            # confirming it marks the profile confirmed
+ufoctl profile boot-validate chill  # restore it at boot
 ufoctl telemetry tail
 ufoctl telemetry query cpu.temp gpu.temp --since 6h --granularity 15m
 ufoctl events --since 2h

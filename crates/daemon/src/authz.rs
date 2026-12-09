@@ -12,6 +12,8 @@ use crate::dbus::UfoError;
 pub enum Action {
     /// Apply confirmed profiles and toggle G-Mode.
     ApplyProfile,
+    /// Change settings live within the factory values.
+    Tune,
     /// Start experiments with arbitrary settings.
     Experiment,
     /// Save, delete and boot-validate profiles.
@@ -22,6 +24,7 @@ impl Action {
     pub const fn id(self) -> &'static str {
         match self {
             Action::ApplyProfile => "io.github.lucastelso.ufo.apply-profile",
+            Action::Tune => "io.github.lucastelso.ufo.tune",
             Action::Experiment => "io.github.lucastelso.ufo.experiment",
             Action::ManageProfiles => "io.github.lucastelso.ufo.manage-profiles",
         }

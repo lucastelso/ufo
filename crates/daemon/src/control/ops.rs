@@ -3,6 +3,25 @@
 
 use super::*;
 
+/// How `SetManual` applied a request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ManualOutcome {
+    Direct,
+    Experiment(ExperimentId),
+    Released,
+}
+
+impl ManualOutcome {
+    /// `(mode, experiment id)` as sent over D-Bus.
+    pub(crate) fn to_wire(self) -> (String, String) {
+        match self {
+            ManualOutcome::Direct => ("direct".to_owned(), String::new()),
+            ManualOutcome::Experiment(id) => ("experiment".to_owned(), id.to_string()),
+            ManualOutcome::Released => ("released".to_owned(), String::new()),
+        }
+    }
+}
+
 impl Inner {
     pub(crate) async fn list_profiles(&self) -> Result<Vec<ProfileDto>, UfoError> {
         let caps = self.capabilities_or_error().await?;
@@ -38,6 +57,8 @@ impl Inner {
             fan_boost_requires_custom: policy.fans.boost_requires_custom,
             experiment_default_timeout_s: policy.experiment.default_timeout_s,
             experiment_max_timeout_s: policy.experiment.max_timeout_s,
+            cpu_critical_c: policy.watchdog.cpu_critical_c.as_degrees(),
+            gpu_critical_c: policy.watchdog.gpu_critical_c.as_degrees(),
         })
     }
 
@@ -128,6 +149,135 @@ impl Inner {
         } else {
             Err(UfoError::Hardware(detail))
         }
+    }
+
+    /// True when `spec` goes beyond the factory values and therefore needs an experiment. Only
+    /// a hint for authorization; `set_manual` decides again under the lock.
+    pub(crate) async fn manual_needs_experiment(&self, spec: &ProfileSpec) -> bool {
+        let Ok(caps) = self.capabilities_or_error().await else {
+            return true;
+        };
+        let ctl = self.control.lock().await;
+        !spec.within_factory(&ctl.factory(&caps))
+    }
+
+    /// Replaces the manual settings with `spec`: applied directly within the factory values,
+    /// as an experiment beyond them, and released back to the firmware when empty. A running
+    /// ad-hoc experiment is rolled back first, so its snapshot never mixes two requests.
+    pub(crate) async fn set_manual(
+        &self,
+        spec: ProfileSpec,
+        timeout_s: u32,
+        owner: Option<String>,
+        experiment_authorized: bool,
+    ) -> Result<ManualOutcome, UfoError> {
+        let caps = self.capabilities_or_error().await?;
+        let mut ctl = self.control.lock().await;
+        self.admit(&mut ctl)?;
+        if let Some(running) = ctl.experiment.as_ref()
+            && let Some(name) = &running.profile
+        {
+            return Err(UfoError::Busy(format!(
+                "profile {name} is being tried; keep or revert it first"
+            )));
+        }
+        let spec = if spec.is_empty() {
+            spec
+        } else {
+            ctl.validate(&spec, &caps)?
+        };
+        let direct = spec.within_factory(&ctl.factory(&caps));
+        if !direct && !experiment_authorized {
+            return Err(UfoError::NotAuthorized(
+                "these settings go beyond the factory values and need the experiment \
+                 authorization; try again"
+                    .to_owned(),
+            ));
+        }
+        if !spec.is_empty() && !spec.is_firmware_only() && ctl.watchdog.in_cooldown(Instant::now())
+        {
+            return Err(UfoError::Busy(
+                "the thermal watchdog tripped recently; custom settings are paused".to_owned(),
+            ));
+        }
+        if ctl.experiment.is_some() {
+            self.end_experiment(&mut ctl, RollbackReason::Replaced)
+                .await;
+        }
+        let outcome = if spec.is_empty() {
+            self.release_manual(&mut ctl).await?;
+            ManualOutcome::Released
+        } else if direct {
+            let snapshot = self
+                .hardware
+                .capture(ctl.capture_scope(&spec))
+                .await
+                .map_err(hardware_error)?;
+            self.transition(&ctl, &spec, snapshot).await?;
+            ctl.active = Some(Active {
+                name: None,
+                spec: spec.clone(),
+            });
+            ctl.remember_last_profile(None);
+            ctl.reconciler.reset();
+            ctl.reported_contended.clear();
+            ctl.sync_watchdog();
+            self.update_view(&ctl);
+            self.record_event(
+                EventKind::ProfileApplied,
+                format!("manual settings: {}", describe(&spec)),
+            )
+            .await;
+            ManualOutcome::Direct
+        } else {
+            let id = self
+                .start_experiment_locked(&mut ctl, spec, None, timeout_s, owner)
+                .await?;
+            ManualOutcome::Experiment(id)
+        };
+        drop(ctl);
+        self.refresh_state().await;
+        Ok(outcome)
+    }
+
+    /// Returns the knobs the current settings changed to their firmware values.
+    async fn release_manual(&self, ctl: &mut Control) -> Result<(), UfoError> {
+        if ctl.active.is_none() {
+            return Ok(());
+        }
+        if let Some(cleanup) = ctl.cleanup_for(&ProfileSpec::default()) {
+            let failures = self
+                .hardware
+                .restore(cleanup, ctl.settle)
+                .await
+                .map_err(hardware_error)?;
+            if !failures.is_empty() {
+                return Err(UfoError::Hardware(format!(
+                    "firmware values partially restored: {}",
+                    failures
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                )));
+            }
+        } else if ctl.baseline.is_none() {
+            return Err(UfoError::Unsupported(
+                "the firmware baseline is unknown".to_owned(),
+            ));
+        }
+        ctl.active = None;
+        ctl.remember_last_profile(None);
+        ctl.reconciler.reset();
+        ctl.reported_contended.clear();
+        ctl.sync_watchdog();
+        self.update_view(ctl);
+        self.record_event(
+            EventKind::ProfileApplied,
+            "manual settings released to the firmware".to_owned(),
+        )
+        .await;
+        Ok(())
     }
 
     pub(crate) async fn start_experiment(

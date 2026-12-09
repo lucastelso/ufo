@@ -116,21 +116,24 @@ pub struct StateDto {
     pub contended: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ActiveProfileDto {
-    /// Empty for settings applied by a confirmed ad-hoc experiment.
+    /// Empty for manual settings and confirmed ad-hoc experiments.
     pub name: String,
     pub custom: bool,
+    /// Knobs ufo keeps applied.
+    pub spec: ProfileSpecDto,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ExperimentDto {
     pub id: String,
     pub deadline_ms: i64,
     /// Profile being tried, if the experiment came from `TryProfile`.
     pub profile: Option<String>,
+    pub spec: ProfileSpecDto,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
@@ -394,6 +397,9 @@ pub struct LimitsDto {
     pub fan_boost_requires_custom: bool,
     pub experiment_default_timeout_s: u32,
     pub experiment_max_timeout_s: u32,
+    /// Thermal watchdog thresholds, in °C.
+    pub cpu_critical_c: f64,
+    pub gpu_critical_c: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -552,6 +558,7 @@ mod tests {
                 id: "00000000000000ab".to_owned(),
                 deadline_ms: 1_000,
                 profile: None,
+                spec: ProfileSpecDto::default(),
             }),
             watchdog: WatchdogDto::default(),
             contended: vec!["cpu_limits".to_owned()],

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 
-use crate::spec::{SpecArgs, parse_span};
+use crate::spec::{ManualFan, SpecArgs, parse_fan_percent, parse_span};
 
 /// Monitor and control thermal profiles, fans and power limits through the ufo daemon.
 ///
@@ -45,6 +45,28 @@ pub enum Command {
     Profile {
         #[command(subcommand)]
         action: ProfileAction,
+    },
+    /// Change fans and power limits live, without a profile.
+    ///
+    /// Values are added to the settings in effect. Within the factory values (more fan, fewer
+    /// watts, capped GPU clocks) they apply at once; beyond them they run as an experiment you
+    /// confirm. Manual settings are never restored at boot.
+    Set {
+        #[command(flatten)]
+        spec: SpecArgs,
+        /// Fan boost in percent on top of the automatic curve, or `auto` to drop it; repeat for
+        /// several fans. Selects the custom platform profile.
+        #[arg(long = "fan", value_name = "FAN=PERCENT|auto", value_parser = parse_fan_percent)]
+        fans: Vec<ManualFan>,
+        /// Return every setting to the firmware.
+        #[arg(long, conflicts_with_all = ["thermal", "pl1", "pl2", "turbo", "gpu_power", "gpu_clocks", "fan_boost", "fans"])]
+        auto: bool,
+        /// Seconds before settings beyond the factory values roll back unless confirmed.
+        #[arg(long)]
+        timeout: Option<u32>,
+        /// Return right away instead of asking for confirmation.
+        #[arg(long)]
+        no_wait: bool,
     },
     /// Try settings that roll back unless you confirm them in time.
     Experiment {

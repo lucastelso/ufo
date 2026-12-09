@@ -51,6 +51,7 @@ async fn setup(agents: Vec<AgentStatus>) -> Setup {
         detector: AgentDetector::Fixed(Ok(agents)),
         authorizer: Authorizer::Fixed(BTreeSet::from([
             Action::ApplyProfile,
+            Action::Tune,
             Action::Experiment,
             Action::ManageProfiles,
         ])),
@@ -225,6 +226,31 @@ async fn experiments_report_how_to_keep_or_undo_them() {
 
     let empty = ufoctl(&setup, &["experiment", "start"]).await.unwrap_err();
     assert!(empty.to_string().contains("give at least one setting"));
+}
+
+#[tokio::test]
+async fn set_changes_fans_and_power_live_and_auto_hands_them_back() {
+    let setup = setup(vec![]).await;
+    let fans = output(&setup, &["set", "--fan", "1=50%"]).await;
+    assert_eq!(
+        fans.trim(),
+        "applied: profile custom, fan 1 boost 128 (50 %)",
+        "{fans}"
+    );
+    let both = output(&setup, &["set", "--pl1", "30", "--pl2", "40"]).await;
+    assert!(both.contains("PL1 30 W / PL2 40 W"), "{both}");
+    assert!(both.contains("fan 1 boost 128"), "fans are kept: {both}");
+    let status = output(&setup, &["status"]).await;
+    assert!(status.contains("profile     custom"), "{status}");
+
+    let released = output(&setup, &["set", "--auto"]).await;
+    assert_eq!(
+        released.trim(),
+        "manual settings released; the firmware is in charge"
+    );
+    let status = output(&setup, &["status"]).await;
+    assert!(status.contains("profile     performance"), "{status}");
+    assert!(ufoctl(&setup, &["set"]).await.is_err(), "nothing to change");
 }
 
 #[tokio::test]

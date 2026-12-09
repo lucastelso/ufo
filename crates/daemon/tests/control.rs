@@ -17,6 +17,7 @@ use ufo_core::reconcile::Knob;
 use ufo_core::safety::SafetyPolicy;
 use ufo_core::thermal::ThermalProfile;
 use ufo_core::units::{Celsius, Watts};
+use ufo_daemon::authz::Action;
 use ufo_hal::mock::{MockHal, MockState};
 
 const BOOT_D: &str = "4f1c2b4e-0000-4000-8000-00000000000d";
@@ -508,4 +509,160 @@ async fn stopping_the_daemon_rolls_back_a_running_experiment() {
     task.await.unwrap().unwrap();
     assert_eq!(msr(&h.mock), (60.0, Some(80.0)));
     assert!(!state.path().join("experiment.json").exists());
+}
+
+fn fan_boost(mock: &MockHal) -> Vec<u8> {
+    mock.with_state(|s| s.fans.iter().map(|f| f.boost.get()).collect())
+}
+
+fn gpu_limit(mock: &MockHal) -> Option<f64> {
+    mock.with_state(|s| {
+        s.gpu
+            .as_ref()
+            .and_then(|g| g.reading.power_limit)
+            .map(|w| w.as_watts())
+    })
+}
+
+fn live_fans(boost: u8) -> ProfileSpecDto {
+    ProfileSpecDto {
+        thermal_profile: Some("custom".to_owned()),
+        fan_boost: vec![FanBoostDto { fan: 1, boost }, FanBoostDto { fan: 2, boost }],
+        ..ProfileSpecDto::default()
+    }
+}
+
+#[tokio::test]
+async fn manual_settings_within_the_factory_values_apply_at_once() {
+    let (h, _state) = fresh(Options::default()).await;
+    let manager = h.manager().await;
+
+    let (mode, id) = manager.set_manual(&live_fans(128), 0).await.unwrap();
+    assert_eq!((mode.as_str(), id.as_str()), ("direct", ""));
+    assert_eq!(thermal(&h.mock), ThermalProfile::Custom);
+    assert_eq!(fan_boost(&h.mock), vec![128, 128]);
+    let state = manager.get_state().await.unwrap();
+    assert!(state.experiment.is_none() && state.watchdog.armed);
+    let active = state.active_profile.unwrap();
+    assert!(active.name.is_empty() && active.custom);
+    assert_eq!(active.spec, live_fans(128));
+
+    let both = ProfileSpecDto {
+        cpu_limits: cpu(30.0, 45.0).cpu_limits,
+        ..live_fans(200)
+    };
+    let (mode, _) = manager.set_manual(&both, 0).await.unwrap();
+    assert_eq!(mode, "direct");
+    assert_eq!(fan_boost(&h.mock), vec![200, 200]);
+    assert_eq!(msr(&h.mock), (30.0, Some(45.0)));
+
+    let (mode, _) = manager.set_manual(&cpu(30.0, 45.0), 0).await.unwrap();
+    assert_eq!(mode, "direct");
+    assert_eq!(
+        thermal(&h.mock),
+        ThermalProfile::Performance,
+        "dropping the fans returns the profile to the firmware value"
+    );
+    assert_eq!(msr(&h.mock), (30.0, Some(45.0)));
+    assert!(has_event(&h.events().await, "manual settings: "));
+}
+
+#[tokio::test]
+async fn an_empty_manual_request_releases_everything_to_the_firmware() {
+    let (h, _state) = fresh(Options::default()).await;
+    let manager = h.manager().await;
+    let both = ProfileSpecDto {
+        cpu_limits: cpu(30.0, 45.0).cpu_limits,
+        ..live_fans(200)
+    };
+    manager.set_manual(&both, 0).await.unwrap();
+
+    let (mode, _) = manager
+        .set_manual(&ProfileSpecDto::default(), 0)
+        .await
+        .unwrap();
+    assert_eq!(mode, "released");
+    assert_eq!(thermal(&h.mock), ThermalProfile::Performance);
+    assert_eq!(msr(&h.mock), (60.0, Some(80.0)));
+    assert_eq!(fan_boost(&h.mock), vec![100, 100]);
+    let state = manager.get_state().await.unwrap();
+    assert!(state.active_profile.is_none() && !state.watchdog.armed);
+}
+
+#[tokio::test]
+async fn manual_settings_above_the_factory_values_need_an_experiment() {
+    let (h, state) = fresh(Options::default()).await;
+    let manager = h.manager().await;
+    let above = ProfileSpecDto {
+        gpu_power_limit_w: Some(90.0),
+        ..ProfileSpecDto::default()
+    };
+    let (mode, id) = manager.set_manual(&above, 30).await.unwrap();
+    assert_eq!(mode, "experiment");
+    assert!(state.path().join("experiment.json").exists());
+    assert_eq!(gpu_limit(&h.mock), Some(90.0));
+    assert_eq!(
+        manager.get_state().await.unwrap().experiment.unwrap().id,
+        id
+    );
+
+    let mut ended = manager.receive_experiment_ended().await.unwrap();
+    let (mode, _) = manager.set_manual(&live_fans(150), 0).await.unwrap();
+    assert_eq!(
+        mode, "direct",
+        "a new request within the factory values replaces it"
+    );
+    let args = next(&mut ended).await;
+    let args = args.args().unwrap();
+    assert_eq!(
+        (args.id.as_str(), args.reason.as_str()),
+        (id.as_str(), "replaced")
+    );
+    assert_eq!(
+        gpu_limit(&h.mock),
+        Some(80.0),
+        "the experiment was rolled back"
+    );
+    assert_eq!(fan_boost(&h.mock), vec![150, 150]);
+    assert!(!state.path().join("experiment.json").exists());
+
+    let (h, _state) = fresh(Options {
+        granted: [Action::Tune].into_iter().collect(),
+        ..Options::default()
+    })
+    .await;
+    let manager = h.manager().await;
+    assert_eq!(
+        error_name(manager.set_manual(&above, 30).await),
+        error("NotAuthorized")
+    );
+    assert_eq!(
+        manager.set_manual(&live_fans(90), 0).await.unwrap().0,
+        "direct"
+    );
+}
+
+#[tokio::test]
+async fn manual_settings_are_refused_while_a_profile_is_tried_and_never_restored_at_boot() {
+    let (h, state) = fresh(Options::default()).await;
+    let manager = h.manager().await;
+    manager
+        .save_profile("frio", &cpu(35.0, 45.0))
+        .await
+        .unwrap();
+    let id = manager.try_profile("frio", 30).await.unwrap();
+    assert_eq!(
+        error_name(manager.set_manual(&live_fans(128), 0).await),
+        error("Busy")
+    );
+    manager.revert_experiment(&id).await.unwrap();
+
+    manager.set_manual(&live_fans(128), 0).await.unwrap();
+    let mock = h.mock.clone();
+    drop(manager);
+    let h = boot(&mock, state.path(), BOOT_B).await;
+    let after = h.manager().await.get_state().await.unwrap();
+    assert!(after.active_profile.is_none());
+    assert_eq!(thermal(&h.mock), ThermalProfile::Performance);
+    assert_eq!(fan_boost(&h.mock), vec![100, 100]);
 }

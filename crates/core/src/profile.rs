@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::gpu::GpuTarget;
 use crate::power::CpuPowerLimits;
 use crate::thermal::{FanBoostSetting, ThermalProfile};
+use crate::units::Watts;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProfileError {
@@ -102,6 +103,40 @@ impl ProfileSpec {
             && self.turbo.is_none()
             && self.fan_boost.is_empty()
             && self.gpu.is_empty()
+    }
+}
+
+/// Values the firmware itself programs. Settings at or below them can only lower power or add
+/// cooling, so they are applied without an experiment (ADR-015).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FactoryEnvelope {
+    /// Highest CPU limits the firmware programmed.
+    pub cpu_limits: Option<CpuPowerLimits>,
+    /// Default GPU power limit reported by the driver.
+    pub gpu_power_limit: Option<Watts>,
+    /// Turbo state the firmware left.
+    pub turbo: Option<bool>,
+}
+
+impl ProfileSpec {
+    /// True when every knob stays within `factory`. Fan boost only adds to the firmware curve
+    /// and locked clocks only cap the GPU, so both always qualify; a knob whose factory value is
+    /// unknown never does.
+    pub fn within_factory(&self, factory: &FactoryEnvelope) -> bool {
+        let cpu = self.cpu_limits.is_none_or(|limits| {
+            factory
+                .cpu_limits
+                .is_some_and(|f| limits.pl1() <= f.pl1() && limits.pl2() <= f.pl2())
+        });
+        let gpu = self
+            .gpu
+            .power_limit
+            .is_none_or(|limit| factory.gpu_power_limit.is_some_and(|f| limit <= f));
+        let turbo = match self.turbo {
+            None | Some(false) => true,
+            Some(true) => factory.turbo == Some(true),
+        };
+        cpu && gpu && turbo
     }
 }
 
@@ -233,6 +268,105 @@ mod tests {
                 ),
             },
         }
+    }
+
+    fn factory() -> FactoryEnvelope {
+        FactoryEnvelope {
+            cpu_limits: Some(
+                CpuPowerLimits::new(
+                    Watts::from_watts(60.0).unwrap(),
+                    Watts::from_watts(80.0).unwrap(),
+                )
+                .unwrap(),
+            ),
+            gpu_power_limit: Some(Watts::from_watts(60.0).unwrap()),
+            turbo: Some(true),
+        }
+    }
+
+    fn cpu(pl1: f64, pl2: f64) -> Option<CpuPowerLimits> {
+        Some(
+            CpuPowerLimits::new(
+                Watts::from_watts(pl1).unwrap(),
+                Watts::from_watts(pl2).unwrap(),
+            )
+            .unwrap(),
+        )
+    }
+
+    #[test]
+    fn lower_power_more_cooling_and_capped_clocks_stay_within_factory() {
+        assert!(full_spec().within_factory(&factory()));
+        assert!(ProfileSpec::default().within_factory(&FactoryEnvelope::default()));
+        let at_factory = ProfileSpec {
+            cpu_limits: cpu(60.0, 80.0),
+            turbo: Some(true),
+            ..ProfileSpec::default()
+        };
+        assert!(at_factory.within_factory(&factory()));
+        let fans_only = ProfileSpec {
+            gpu: GpuTarget::default(),
+            cpu_limits: None,
+            turbo: None,
+            ..full_spec()
+        };
+        assert!(fans_only.within_factory(&FactoryEnvelope::default()));
+    }
+
+    #[test]
+    fn anything_above_factory_is_not_within() {
+        let pl1_above = ProfileSpec {
+            cpu_limits: cpu(61.0, 80.0),
+            ..ProfileSpec::default()
+        };
+        let pl2_above = ProfileSpec {
+            cpu_limits: cpu(40.0, 81.0),
+            ..ProfileSpec::default()
+        };
+        let gpu_above = ProfileSpec {
+            gpu: GpuTarget {
+                power_limit: Some(Watts::from_watts(61.0).unwrap()),
+                locked_clocks: None,
+            },
+            ..ProfileSpec::default()
+        };
+        for spec in [pl1_above, pl2_above, gpu_above] {
+            assert!(!spec.within_factory(&factory()), "{spec:?}");
+        }
+        let turbo_on = ProfileSpec {
+            turbo: Some(true),
+            ..ProfileSpec::default()
+        };
+        let firmware_without_turbo = FactoryEnvelope {
+            turbo: Some(false),
+            ..factory()
+        };
+        assert!(!turbo_on.within_factory(&firmware_without_turbo));
+    }
+
+    #[test]
+    fn unknown_factory_values_are_not_within() {
+        let mut spec = full_spec();
+        spec.gpu.power_limit = None;
+        let no_cpu = FactoryEnvelope {
+            cpu_limits: None,
+            ..factory()
+        };
+        assert!(!spec.within_factory(&no_cpu));
+        let gpu_only = ProfileSpec {
+            gpu: full_spec().gpu,
+            ..ProfileSpec::default()
+        };
+        let no_gpu = FactoryEnvelope {
+            gpu_power_limit: None,
+            ..factory()
+        };
+        assert!(!gpu_only.within_factory(&no_gpu));
+        let turbo_on = ProfileSpec {
+            turbo: Some(true),
+            ..ProfileSpec::default()
+        };
+        assert!(!turbo_on.within_factory(&FactoryEnvelope::default()));
     }
 
     #[test]

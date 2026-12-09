@@ -25,15 +25,19 @@ blocks_control: boolean, };
 
 export type ActiveProfileDto = { 
 /**
- * Empty for settings applied by a confirmed ad-hoc experiment.
+ * Empty for manual settings and confirmed ad-hoc experiments.
  */
-name: string, custom: boolean, };
+name: string, custom: boolean, 
+/**
+ * Knobs ufo keeps applied.
+ */
+spec: ProfileSpecDto, };
 
 export type ExperimentDto = { id: string, deadline_ms: number, 
 /**
  * Profile being tried, if the experiment came from `TryProfile`.
  */
-profile: string | null, };
+profile: string | null, spec: ProfileSpecDto, };
 
 export type WatchdogDto = { armed: boolean, 
 /**
@@ -95,7 +99,11 @@ export type LimitsDto = { cpu_pl1: WattRangeDto | null, cpu_pl2_max_w: number | 
 /**
  * Why CPU limits cannot be changed, when the ranges are absent.
  */
-cpu_unavailable: string | null, gpu_power: WattRangeDto | null, gpu_clock_floor_mhz: number, gpu_clock_max_mhz: number | null, fan_min_boost: number, fan_boost_requires_custom: boolean, experiment_default_timeout_s: number, experiment_max_timeout_s: number, };
+cpu_unavailable: string | null, gpu_power: WattRangeDto | null, gpu_clock_floor_mhz: number, gpu_clock_max_mhz: number | null, fan_min_boost: number, fan_boost_requires_custom: boolean, experiment_default_timeout_s: number, experiment_max_timeout_s: number, 
+/**
+ * Thermal watchdog thresholds, in °C.
+ */
+cpu_critical_c: number, gpu_critical_c: number, };
 
 export type MetricValueDto = { key: string, value: number, };
 
