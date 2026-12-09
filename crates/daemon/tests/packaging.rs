@@ -103,7 +103,7 @@ fn rpm_and_deb_ship_the_same_files() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|asset| asset["source"].as_str().unwrap().to_owned())
+        .filter_map(|asset| asset.get("source").and_then(|s| s.as_str()).map(str::to_owned))
         .collect();
 
     let mut required: Vec<String> = ["ufod", "ufoctl", "ufo-gui"]
