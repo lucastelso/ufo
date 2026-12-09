@@ -1,0 +1,14 @@
+#!/bin/sh
+# Enables ufod on first installation and restarts it on upgrades.
+set -e
+if [ "$1" = "configure" ] && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+    # Picks up the bus policy for io.github.lucastelso.Ufo1.
+    systemctl reload dbus.service 2>/dev/null || true
+    if [ -z "$2" ]; then
+        systemctl enable --now ufod.service || true
+    else
+        systemctl try-restart ufod.service || true
+    fi
+fi
+exit 0

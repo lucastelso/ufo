@@ -1,6 +1,6 @@
 [package]
 name = "ufo-daemon"
-description = "Privileged ufo daemon: hardware control, safety guardrails and telemetry over D-Bus"
+description = "Thermal, fan and power control for Dell G-Series and Alienware laptops"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -38,3 +38,71 @@ ufo-hal = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true
+
+# Packaging: the "ufo" package carries the daemon, the CLI and the GUI. Build the binaries
+# first (packaging/build.sh does everything), then run cargo deb / cargo generate-rpm.
+[package.metadata.deb]
+name = "ufo"
+maintainer = "ufo developers <ufo@users.noreply.github.com>"
+copyright = "2026, ufo contributors"
+license-file = ["../../LICENSE", "0"]
+extended-description = """\
+Thermal, fan and power control for Dell G-Series and Alienware laptops: \
+platform profiles and G-Mode, fan boost, Intel RAPL CPU limits and NVIDIA GPU \
+limits, with experiments that roll back on their own, a thermal watchdog and \
+time-series telemetry. The ufod daemon is the only part that writes to the \
+hardware; ufoctl and the ufo desktop interface talk to it over D-Bus, with \
+polkit authorization."""
+section = "utils"
+priority = "optional"
+depends = "libc6 (>= 2.34), libwebkit2gtk-4.1-0, libgtk-3-0t64 | libgtk-3-0, dbus-system-bus | dbus, polkitd | policykit-1"
+maintainer-scripts = "../../packaging/deb/"
+assets = [
+    ["target/release/ufod", "usr/bin/", "755"],
+    ["target/release/ufoctl", "usr/bin/", "755"],
+    ["target/release/ufo-gui", "usr/bin/", "755"],
+    ["../../packaging/systemd/ufod.service", "usr/lib/systemd/system/", "644"],
+    ["../../packaging/polkit/io.github.lucastelso.Ufo1.conf", "usr/share/dbus-1/system.d/", "644"],
+    ["../../packaging/polkit/io.github.lucastelso.Ufo1.service", "usr/share/dbus-1/system-services/", "644"],
+    ["../../packaging/polkit/io.github.lucastelso.ufo.policy", "usr/share/polkit-1/actions/", "644"],
+    ["../../packaging/config/safety.toml", "etc/ufo/", "644"],
+    ["../../packaging/desktop/io.github.lucastelso.ufo.desktop", "usr/share/applications/", "644"],
+    ["../../packaging/icons/ufo.svg", "usr/share/icons/hicolor/scalable/apps/io.github.lucastelso.ufo.svg", "644"],
+    ["../../packaging/icons/ufo-32.png", "usr/share/icons/hicolor/32x32/apps/io.github.lucastelso.ufo.png", "644"],
+    ["../../packaging/icons/ufo-128.png", "usr/share/icons/hicolor/128x128/apps/io.github.lucastelso.ufo.png", "644"],
+    ["../../packaging/icons/ufo-256.png", "usr/share/icons/hicolor/256x256/apps/io.github.lucastelso.ufo.png", "644"],
+    ["../../packaging/icons/ufo-512.png", "usr/share/icons/hicolor/512x512/apps/io.github.lucastelso.ufo.png", "644"],
+    ["../../README.md", "usr/share/doc/ufo/", "644"],
+    ["../../docs/INSTALL.md", "usr/share/doc/ufo/", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "ufo"
+summary = "Thermal, fan and power control for Dell G-Series and Alienware laptops"
+url = "https://github.com/lucastelso/ufo"
+post_install_script = "../../packaging/rpm/post_install.sh"
+pre_uninstall_script = "../../packaging/rpm/pre_uninstall.sh"
+post_uninstall_script = "../../packaging/rpm/post_uninstall.sh"
+assets = [
+    { source = "target/release/ufod", dest = "/usr/bin/ufod", mode = "755" },
+    { source = "target/release/ufoctl", dest = "/usr/bin/ufoctl", mode = "755" },
+    { source = "target/release/ufo-gui", dest = "/usr/bin/ufo-gui", mode = "755" },
+    { source = "../../packaging/systemd/ufod.service", dest = "/usr/lib/systemd/system/ufod.service", mode = "644" },
+    { source = "../../packaging/polkit/io.github.lucastelso.Ufo1.conf", dest = "/usr/share/dbus-1/system.d/io.github.lucastelso.Ufo1.conf", mode = "644" },
+    { source = "../../packaging/polkit/io.github.lucastelso.Ufo1.service", dest = "/usr/share/dbus-1/system-services/io.github.lucastelso.Ufo1.service", mode = "644" },
+    { source = "../../packaging/polkit/io.github.lucastelso.ufo.policy", dest = "/usr/share/polkit-1/actions/io.github.lucastelso.ufo.policy", mode = "644" },
+    { source = "../../packaging/config/safety.toml", dest = "/etc/ufo/safety.toml", mode = "644", config = "noreplace" },
+    { source = "../../packaging/desktop/io.github.lucastelso.ufo.desktop", dest = "/usr/share/applications/io.github.lucastelso.ufo.desktop", mode = "644" },
+    { source = "../../packaging/icons/ufo.svg", dest = "/usr/share/icons/hicolor/scalable/apps/io.github.lucastelso.ufo.svg", mode = "644" },
+    { source = "../../packaging/icons/ufo-32.png", dest = "/usr/share/icons/hicolor/32x32/apps/io.github.lucastelso.ufo.png", mode = "644" },
+    { source = "../../packaging/icons/ufo-128.png", dest = "/usr/share/icons/hicolor/128x128/apps/io.github.lucastelso.ufo.png", mode = "644" },
+    { source = "../../packaging/icons/ufo-256.png", dest = "/usr/share/icons/hicolor/256x256/apps/io.github.lucastelso.ufo.png", mode = "644" },
+    { source = "../../packaging/icons/ufo-512.png", dest = "/usr/share/icons/hicolor/512x512/apps/io.github.lucastelso.ufo.png", mode = "644" },
+    { source = "../../README.md", dest = "/usr/share/doc/ufo/README.md", mode = "644", doc = true },
+    { source = "../../docs/INSTALL.md", dest = "/usr/share/doc/ufo/INSTALL.md", mode = "644", doc = true },
+    { source = "../../LICENSE", dest = "/usr/share/licenses/ufo/LICENSE", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.requires]
+polkit = "*"
+dbus = "*"
