@@ -19,3 +19,6 @@ node_modules/
 .idea/
 *.swp
 .DS_Store
+
+# Tauri generated schemas
+/apps/gui/src-tauri/gen/

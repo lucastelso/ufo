@@ -12,11 +12,14 @@ publish.workspace = true
 dbus = ["dep:zbus"]
 # Client proxies for the daemon's interfaces, shared by the CLI and the GUI.
 dbus-client = ["dbus", "zbus/proxy"]
+# TypeScript declarations of the D-Bus types, for the GUI.
+ts = ["dbus", "dep:ts-rs"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 toml = "1"
+ts-rs = { version = "12", optional = true }
 zbus = { version = "6", default-features = false, features = ["option-as-array"], optional = true }
 
 [dev-dependencies]

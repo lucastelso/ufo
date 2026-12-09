@@ -1,0 +1,36 @@
+[package]
+name = "ufo-gui"
+description = "Unprivileged desktop interface for the ufo daemon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "ufo_gui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ufo-gui"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tokio = { version = "1", features = ["macros", "time", "sync"] }
+ts-rs = "12"
+ufo-core = { workspace = true, features = ["dbus-client", "ts"] }
+zbus = { version = "6", default-features = false, features = ["tokio", "proxy"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

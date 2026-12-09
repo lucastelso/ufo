@@ -31,6 +31,7 @@ fn watts(value: Watts) -> f64 {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RaplLimitsDto {
     pub pl1_w: f64,
     pub pl2_w: Option<f64>,
@@ -46,6 +47,7 @@ impl From<RaplZoneLimits> for RaplLimitsDto {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct WattRangeDto {
     pub min_w: f64,
     pub max_w: f64,
@@ -61,12 +63,14 @@ impl From<WattRange> for WattRangeDto {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FanBoostDto {
     pub fan: u8,
     pub boost: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct GpuStateDto {
     pub runtime_suspended: bool,
     pub power_limit_w: Option<f64>,
@@ -75,6 +79,7 @@ pub struct GpuStateDto {
 
 /// A service that may write to the same hardware as ufo.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AgentDto {
     pub unit: String,
     /// systemd `ActiveState` (`active`, `inactive`, …).
@@ -86,6 +91,7 @@ pub struct AgentDto {
 /// Slow-changing daemon and hardware state. Fast readings (temperatures, power, RPM) travel in
 /// the telemetry `Sample` signal instead.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StateDto {
     pub observe_only: bool,
     pub observe_only_reasons: Vec<String>,
@@ -109,6 +115,7 @@ pub struct StateDto {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ActiveProfileDto {
     /// Empty for settings applied by a confirmed ad-hoc experiment.
     pub name: String,
@@ -116,6 +123,7 @@ pub struct ActiveProfileDto {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ExperimentDto {
     pub id: String,
     pub deadline_ms: i64,
@@ -124,6 +132,7 @@ pub struct ExperimentDto {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct WatchdogDto {
     pub armed: bool,
     /// Seconds left before new experiments and custom profiles are accepted again.
@@ -131,6 +140,7 @@ pub struct WatchdogDto {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FanInfoDto {
     pub id: u8,
     pub label: Option<String>,
@@ -150,6 +160,7 @@ impl From<&FanInfo> for FanInfoDto {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CpuPowerCapabilitiesDto {
     pub msr: bool,
     pub mmio: bool,
@@ -169,6 +180,7 @@ impl From<CpuPowerCapabilities> for CpuPowerCapabilitiesDto {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct GpuCapabilitiesDto {
     pub name: String,
     pub power_limit_range: Option<WattRangeDto>,
@@ -190,6 +202,7 @@ impl From<&GpuCapabilities> for GpuCapabilitiesDto {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CapabilitiesDto {
     pub thermal_handler: Option<String>,
     /// Kernel names of the profiles the handler offers.
@@ -229,12 +242,14 @@ fn invalid(error: impl std::fmt::Display) -> DtoError {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CpuLimitsDto {
     pub pl1_w: f64,
     pub pl2_w: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ClockRangeDto {
     pub min_mhz: u32,
     pub max_mhz: u32,
@@ -242,6 +257,7 @@ pub struct ClockRangeDto {
 
 /// Knobs of a profile. Absent values and an empty fan list mean "leave unchanged".
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ProfileSpecDto {
     /// Kernel name of a platform profile.
     pub thermal_profile: Option<String>,
@@ -335,6 +351,7 @@ impl TryFrom<ProfileSpecDto> for ProfileSpec {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ProfileDto {
     pub name: String,
     /// `draft`, `confirmed` or `boot_validated`.
@@ -362,6 +379,7 @@ impl ProfileDto {
 
 /// Ranges a request must fit: the intersection of hardware, safety policy and firmware ceiling.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct LimitsDto {
     pub cpu_pl1: Option<WattRangeDto>,
     pub cpu_pl2_max_w: Option<f64>,
@@ -377,6 +395,7 @@ pub struct LimitsDto {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct MetricValueDto {
     pub key: String,
     pub value: f64,
@@ -384,6 +403,7 @@ pub struct MetricValueDto {
 
 /// One sampling tick, as in the `Sample` signal. Unknown profile or power source is `""`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SampleDto {
     pub ts_ms: i64,
     pub values: Vec<MetricValueDto>,
@@ -392,12 +412,14 @@ pub struct SampleDto {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct MetricDto {
     pub key: String,
     pub unit: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct PointDto {
     pub ts_ms: i64,
     pub avg: f64,
@@ -407,6 +429,7 @@ pub struct PointDto {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SeriesDto {
     pub key: String,
     pub unit: String,
@@ -415,6 +438,7 @@ pub struct SeriesDto {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct EventDto {
     pub ts_ms: i64,
     pub kind: String,
