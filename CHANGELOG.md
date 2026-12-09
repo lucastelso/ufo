@@ -80,6 +80,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   WebKitGTK white screen on Wayland with NVIDIA.
 - `ufo-core`: shared D-Bus client proxies (`dbus-client` feature) and TypeScript declarations of
   the wire types (`ts` feature).
+- Packages: an `.rpm` (Fedora 40 or newer) and a `.deb` (Debian 13 or newer, Ubuntu 24.04 or
+  newer) with the daemon, the CLI, the desktop interface, the systemd unit, the polkit actions,
+  the bus policy and activation file, `/etc/ufo/safety.toml` as a configuration file, the
+  desktop entry and icons; their scripts enable ufod on installation, restart it on upgrades and
+  stop it, rolling back any experiment, before removal. An AppImage carries the interface alone.
+  `packaging/build.sh` builds all three. Installation and removal were tested in Fedora 45,
+  Debian 13 and Ubuntu 24.04 containers.
 - Packaging: hardened `ufod.service` (exposure 1.3 in `systemd-analyze security`), polkit
   actions, system bus policy, D-Bus activation file and the default `/etc/ufo/safety.toml`,
   checked against the code by tests; `docs/INSTALL.md` with manual installation, migration

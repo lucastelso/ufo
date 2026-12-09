@@ -81,6 +81,13 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   rodar como root e contorna a tela branca do WebKitGTK no Wayland com NVIDIA.
 - `ufo-core`: proxies de cliente D-Bus compartilhados (feature `dbus-client`) e declarações
   TypeScript dos tipos de wire (feature `ts`).
+- Pacotes: um `.rpm` (Fedora 40 ou mais novo) e um `.deb` (Debian 13 ou mais novo, Ubuntu 24.04
+  ou mais novo) com o daemon, a CLI, a interface gráfica, a unit do systemd, as ações do polkit, a
+  política do barramento e o arquivo de ativação, o `/etc/ufo/safety.toml` como arquivo de
+  configuração, a entrada de menu e os ícones; os scripts habilitam o ufod na instalação, o
+  reiniciam nas atualizações e o param, revertendo qualquer experimento, antes da remoção. Um
+  AppImage traz só a interface. O `packaging/build.sh` gera os três. A instalação e a remoção
+  foram testadas em contêineres Fedora 45, Debian 13 e Ubuntu 24.04.
 - Empacotamento: `ufod.service` endurecido (exposição 1,3 no `systemd-analyze security`),
   ações do polkit, política do barramento de sistema, arquivo de ativação D-Bus e o
   `/etc/ufo/safety.toml` padrão, conferidos contra o código por testes; `docs/INSTALL.pt-BR.md`

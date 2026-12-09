@@ -2,16 +2,37 @@
 
 [English](INSTALL.md) | **Português (Brasil)**
 
-Enquanto os pacotes `.rpm` e `.deb` não existem, o ufo é instalado à mão. Todos os passos
-abaixo são reversíveis; a seção 5 explica como voltar ao AWCC.
+O ufo é distribuído como `.rpm` e `.deb`, que trazem o daemon, a CLI e a interface gráfica, e
+como AppImage, que traz só a interface. Todos os passos abaixo são reversíveis; a seção 5 explica
+como voltar ao AWCC.
 
-## 1. Compilar
+## 1. Instalar os pacotes
+
+| Pacote | Distribuições |
+|---|---|
+| `ufo-<versão>-1.x86_64.rpm` | Fedora 40 ou mais novo |
+| `ufo_<versão>-1_amd64.deb` | Debian 13 ou mais novo, Ubuntu 24.04 ou mais novo |
+| `ufo_<versão>_amd64.AppImage` | só a interface, em qualquer distribuição recente |
+
+```sh
+sudo dnf install ./ufo-0.1.0-1.x86_64.rpm      # Fedora
+sudo apt install ./ufo_0.1.0-1_amd64.deb       # Debian, Ubuntu
+```
+
+O pacote habilita e inicia o `ufod`. Enquanto o `awccd` do AWCC roda, o ufod fica em
+observe-only: migre antes (seção 3). O `/etc/ufo/safety.toml` é um arquivo de configuração, então
+as atualizações preservam suas edições.
+
+O AppImage precisa do daemon do `.rpm` ou do `.deb`. Sem ele, a interface abre o Diagnóstico, onde
+**Install package…** instala um pacote do ufo baixado, via PackageKit, depois de pedir sua senha.
+
+Para gerar os pacotes você mesmo, rode `packaging/build.sh`; eles ficam em `target/packages/`.
+
+## 2. Instalar à mão (desenvolvimento)
 
 ```sh
 cargo build --release -p ufo-daemon -p ufo-cli
 ```
-
-## 2. Instalar
 
 Os binários vão para `/usr/local/bin`; um drop-in aponta a unit para eles. O polkit lê ações
 apenas de `/usr/share/polkit-1/actions`.
@@ -55,6 +76,8 @@ avisa sobre isso; um modo de energia equilibrado baixa as temperaturas em idle.
 
 ## 4. Iniciar
 
+Os pacotes fazem isso na instalação. Depois de uma instalação manual:
+
 ```sh
 sudo systemctl enable --now ufod
 ufoctl doctor
@@ -66,6 +89,9 @@ O `ufoctl status` deve dizer `control allowed`. Caso contrário, ele lista por q
 continua em observe-only.
 
 ## 5. Voltar ao AWCC
+
+Remova o pacote (`sudo dnf remove ufo`, ou `sudo apt purge ufo`, que também apaga a telemetria e
+os perfis salvos) ou, numa instalação manual:
 
 ```sh
 sudo systemctl disable --now ufod
