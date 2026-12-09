@@ -1,3 +1,5 @@
+<img src="../packaging/icons/ufo.svg" width="64" height="64" alt="Ícone do ufo" align="right">
+
 # Instalando o ufo e validando no hardware
 
 [English](INSTALL.md) | **Português (Brasil)**
@@ -83,6 +85,11 @@ o perfil de plataforma. O Fedora 41 em diante traz o `tuned-ppd`, que substitui 
 desktop; Debian e Ubuntu trazem o `power-profiles-daemon`. Deixe instalado o que já estiver. O
 ufod acompanha as trocas de perfil feitas pelo controle e mantém seus próprios ajustes de CPU,
 ventoinhas e GPU.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/diagnostics-pt-BR-dark.png">
+  <img alt="A página de Diagnóstico lista os serviços que mexem no mesmo hardware, o que cada um faz e se importa para o ufo" src="images/diagnostics-pt-BR-light.png" width="700">
+</picture>
 
 ## 4. Iniciar
 
