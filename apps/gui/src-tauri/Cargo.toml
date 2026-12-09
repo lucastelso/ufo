@@ -15,6 +15,11 @@ path = "src/lib.rs"
 name = "ufo-gui"
 path = "src/main.rs"
 
+[features]
+# Embeds the built web frontend instead of loading the Vite dev server. Release builds for
+# packaging must enable it (the Tauri CLI does so for `tauri build`).
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
