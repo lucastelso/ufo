@@ -1,3 +1,5 @@
+<img src="../packaging/icons/ufo.svg" width="64" height="64" alt="ufo icon" align="right">
+
 # Installing ufo and validating it on the hardware
 
 **English** | [Português (Brasil)](INSTALL.pt-BR.md)
@@ -83,6 +85,11 @@ itself. Fedora 41 and later ship `tuned-ppd`, which replaces `power-profiles-dae
 packages conflict) and serves the same desktop power slider; Debian and Ubuntu ship
 `power-profiles-daemon`. Whichever is present, leave it as it is. ufod follows the slider's
 profile changes and keeps its own CPU, fan and GPU settings.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/diagnostics-en-dark.png">
+  <img alt="The Diagnostics page lists the services that touch the same hardware, what each one does and whether it matters to ufo" src="images/diagnostics-en-light.png" width="700">
+</picture>
 
 ## 4. Start
 

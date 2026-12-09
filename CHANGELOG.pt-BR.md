@@ -9,6 +9,8 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-09
+
 ### Adicionado
 
 - Cargo workspace com as crates `ufo-core`, `ufo-hal`, `ufo-telemetry`, `ufo-daemon` (`ufod`)
@@ -103,7 +105,6 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   watchdog térmico. Essas mudanças alteram as assinaturas D-Bus: atualize daemon, CLI e interface
   juntos.
 - O `ufoctl` mostra o reforço das ventoinhas em porcentagem, além do valor bruto.
-
 - Interface: controle ao vivo no painel (reforço das ventoinhas em porcentagem, PL1/PL2,
   potência e limite de clock da GPU, Turbo), aplicado ao soltar o slider; uma explicação (?) ao
   lado de cada conceito; inglês e português do Brasil, seguindo o locale do sistema, com troca
@@ -111,9 +112,14 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   linhas tracejadas do watchdog e do PL1 nos gráficos; mostradores com o limite atual, o modo
   das ventoinhas e um aviso perto do limite do watchdog; a tabela de serviços explica o que
   cada um faz e se importa.
+- README com o ícone do aplicativo, capturas de tela nos modos claro e escuro, o hardware
+  suportado e um diagrama de como as partes se encaixam.
 
 ### Corrigido
 
 - Serviços não instalados (como o `power-profiles-daemon` no Fedora, que traz o `tuned-ppd` no
   lugar) apareciam como `inactive`; o ufod, o `ufoctl doctor` e a interface agora os mostram como
   não instalados. O `AgentDto` ganhou o campo `installed`.
+
+[Unreleased]: https://github.com/lucastelso/ufo/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/lucastelso/ufo/releases/tag/v0.1.0

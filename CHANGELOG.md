@@ -9,6 +9,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-09
+
 ### Added
 
 - Cargo workspace with the `ufo-core`, `ufo-hal`, `ufo-telemetry`, `ufo-daemon` (`ufod`) and
@@ -102,16 +104,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   watchdog thresholds. These changes alter the D-Bus signatures: update the daemon, the CLI and
   the GUI together.
 - `ufoctl` shows fan boost in percent as well as the raw value.
-
 - GUI: live control on the dashboard (fan boost in percent, PL1/PL2, GPU power and clock cap,
   Turbo), applied when a slider is released; a (?) explanation next to every concept; English
   and Brazilian Portuguese, following the system locale with an override in the sidebar; time
   axes with spaced, round ticks and the date on a second line; dashed watchdog and PL1 lines
   on the charts; tiles with the current limit, fan mode and a warning near the watchdog
   threshold; the services table explains what each service does and whether it matters.
+- README with the app icon, screenshots in light and dark mode, the supported hardware and a
+  diagram of how the pieces fit together.
 
 ### Fixed
 
 - Services that are not installed (such as `power-profiles-daemon` on Fedora, which ships
   `tuned-ppd` instead) were reported as `inactive`; ufod, `ufoctl doctor` and the GUI now report
   them as not installed. `AgentDto` gained an `installed` field.
+
+[Unreleased]: https://github.com/lucastelso/ufo/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/lucastelso/ufo/releases/tag/v0.1.0
