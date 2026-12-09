@@ -26,6 +26,9 @@ as atualizações preservam suas edições.
 O AppImage precisa do daemon do `.rpm` ou do `.deb`. Sem ele, a interface abre o Diagnóstico, onde
 **Install package…** instala um pacote do ufo baixado, via PackageKit, depois de pedir sua senha.
 
+A interface segue o idioma do sistema (português para locales `pt*`, inglês nos demais); o
+seletor de idioma no fim da barra lateral permite trocar.
+
 Para gerar os pacotes você mesmo, rode `packaging/build.sh`; eles ficam em `target/packages/`.
 
 ## 2. Instalar à mão (desenvolvimento)

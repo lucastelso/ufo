@@ -345,6 +345,7 @@ td.num {
   border-radius: 999px;
   border: 1px solid var(--border);
   color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .actions {
@@ -434,4 +435,273 @@ code {
 .form select {
   justify-self: start;
   min-width: 240px;
+}
+
+/* Help: a small "?" that explains a concept. */
+.help {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 6px;
+}
+
+.help-button {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--text-secondary);
+  border: 1px solid var(--baseline);
+  background: transparent;
+}
+
+.help-button:hover:not(:disabled),
+.help-button[aria-expanded="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--wash);
+}
+
+.help-pop {
+  position: fixed;
+  z-index: 20;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+
+/* Live control */
+.live {
+  margin-bottom: 16px;
+}
+
+.live-head {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.live-head > div:first-child {
+  flex: 1 1 420px;
+}
+
+.live-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.live-status {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.live-status.direct,
+.live-status.released {
+  color: var(--good-text);
+}
+
+.live-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px 24px;
+  margin-top: 8px;
+}
+
+.live-group h3 {
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  margin: 0 0 8px;
+  display: flex;
+  align-items: center;
+}
+
+.live-group .hint,
+.slider-note {
+  color: var(--text-secondary);
+  font-size: 12px;
+  margin: 4px 0 0;
+}
+
+.live-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--gridline);
+}
+
+.live-actions .spacer {
+  flex: 1;
+}
+
+.banner.compact {
+  padding: 8px 12px;
+  margin: 8px 0;
+}
+
+.warn {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.slider {
+  margin-bottom: 12px;
+}
+
+.slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.slider input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+  margin: 6px 0 0;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.choice {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.choice .segmented button {
+  padding: 4px 10px;
+}
+
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 10px;
+  cursor: pointer;
+}
+
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.switch .track {
+  width: 32px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--baseline);
+  position: relative;
+  flex: none;
+  transition: background 0.15s;
+}
+
+.switch .track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: left 0.15s;
+}
+
+.switch input:checked + .track {
+  background: var(--accent);
+}
+
+.switch input:checked + .track::after {
+  left: 16px;
+}
+
+.switch input:focus-visible + .track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.switch input:disabled + .track {
+  opacity: 0.5;
+}
+
+/* Tiles near a watchdog threshold: icon and text, not color alone. */
+.tile.near {
+  border-color: var(--warning);
+}
+
+.tile-warning {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.chart-empty {
+  position: absolute;
+  inset: 0 0 44px 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.chart-tip {
+  position: absolute;
+  pointer-events: none;
+  padding: 6px 10px;
+  box-shadow: none;
+  border-left-width: 1px;
+  min-width: 170px;
+}
+
+.flow {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--wash);
+}
+
+.badge.on {
+  color: var(--good-text);
+  border-color: var(--good-text);
+}
+
+tr.muted td {
+  color: var(--text-secondary);
+}
+
+.language {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin: 0 4px 8px;
+}
+
+.language select {
+  width: 100%;
 }

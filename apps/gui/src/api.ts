@@ -9,6 +9,7 @@ import type {
   EventDto,
   ExperimentEndedPayload,
   LimitsDto,
+  ManualOutcome,
   OverridePayload,
   ProfileDto,
   ProfileSpecDto,
@@ -62,6 +63,8 @@ export const api = {
   restoreDefaults: () => call<void>("restore_defaults"),
   startExperiment: (spec: ProfileSpecDto, timeoutS: number) =>
     call<string>("start_experiment", { spec, timeoutS }),
+  setManual: (spec: ProfileSpecDto, timeoutS: number) =>
+    call<ManualOutcome>("set_manual", { spec, timeoutS }),
   tryProfile: (name: string, timeoutS: number) => call<string>("try_profile", { name, timeoutS }),
   confirmExperiment: (id: string) => call<void>("confirm_experiment", { id }),
   revertExperiment: (id: string) => call<void>("revert_experiment", { id }),

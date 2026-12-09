@@ -125,6 +125,16 @@ export type DaemonStatus = { available: boolean,
  */
 bus: string, error: string | null, };
 
+export type ManualOutcome = { 
+/**
+ * `direct`, `experiment` or `released`.
+ */
+mode: string, 
+/**
+ * Id of the experiment when `mode` is `experiment`, otherwise empty.
+ */
+experiment_id: string, };
+
 export type ExperimentEndedPayload = { id: string, outcome: string, reason: string, };
 
 export type WatchdogPayload = { sensor: string, temp_mc: number, sustained_s: number, };
@@ -137,4 +147,8 @@ export type SystemInfo = { distribution: string, package_format: PackageFormat |
 /**
  * Running from an AppImage, which cannot install the daemon by itself.
  */
-appimage: boolean, webkit_workaround: boolean, };
+appimage: boolean, webkit_workaround: boolean, 
+/**
+ * Interface language from the system locale: `pt-BR` or `en`.
+ */
+language: string, };

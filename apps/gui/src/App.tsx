@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, events, inTauri } from "./api";
 import type { CapabilitiesDto, DaemonStatus, LimitsDto, SampleDto, StateDto } from "./bindings";
-import { errorText, watts } from "./format";
+import { errorText, reasonLabel, watts } from "./format";
+import { type Key, type Language, type LanguageChoice, resolve, setLanguage, storeChoice, storedChoice, t } from "./i18n";
 import logo from "../src-tauri/icons/128x128.png";
 import { Dashboard } from "./components/Dashboard";
 import { Diagnostics } from "./components/Diagnostics";
 import { Events } from "./components/Events";
 import { ExperimentBanner } from "./components/ExperimentBanner";
+import { Help } from "./components/Help";
 import { Profiles } from "./components/Profiles";
 
 type Page = "dashboard" | "profiles" | "events" | "diagnostics";
@@ -18,11 +20,11 @@ interface Toast {
   tone?: Tone;
 }
 
-const PAGES: Record<Page, string> = {
-  dashboard: "Dashboard",
-  profiles: "Profiles",
-  events: "Events",
-  diagnostics: "Diagnostics",
+const PAGES: Record<Page, Key> = {
+  dashboard: "page.dashboard",
+  profiles: "page.profiles",
+  events: "page.events",
+  diagnostics: "page.diagnostics",
 };
 
 let nextToast = 0;
@@ -32,7 +34,14 @@ function pageFromHash(): Page {
   return hash in PAGES ? (hash as Page) : "dashboard";
 }
 
-export function App() {
+export function App({ systemLanguage }: { systemLanguage: Language }) {
+  const [languageChoice, setLanguageChoice] = useState<LanguageChoice>(storedChoice);
+  setLanguage(resolve(languageChoice, systemLanguage));
+  const chooseLanguage = (choice: LanguageChoice) => {
+    storeChoice(choice);
+    setLanguageChoice(choice);
+  };
+
   const [page, setPageState] = useState<Page>(pageFromHash);
   const setPage = useCallback((next: Page) => {
     window.history.replaceState(null, "", `#${next}`);
@@ -70,18 +79,23 @@ export function App() {
       events.state(setState),
       events.sample(setLatest),
       events.experimentEnded((e) => {
-        if (e.outcome === "rolled_back") notify(`Settings rolled back (${e.reason.replace("_", " ")})`, "warning");
+        // A replaced experiment was superseded by newer settings on purpose.
+        if (e.outcome === "rolled_back" && e.reason !== "replaced") {
+          notify(t("toast.rolled_back", { reason: reasonLabel(e.reason) }), "warning");
+        }
         refresh();
       }),
       events.watchdog((w) =>
         notify(
           w.temp_mc < 0
-            ? `Thermal watchdog: the ${w.sensor.toUpperCase()} sensor stopped reporting; back to firmware settings`
-            : `Thermal watchdog: ${w.sensor.toUpperCase()} at ${(w.temp_mc / 1000).toFixed(0)} °C for ${w.sustained_s} s; back to firmware settings`,
+            ? t("toast.watchdog_sensor", { sensor: w.sensor.toUpperCase() })
+            : t("toast.watchdog", { sensor: w.sensor.toUpperCase(), temp: (w.temp_mc / 1000).toFixed(0), seconds: w.sustained_s }),
           "critical",
         ),
       ),
-      events.override((o) => notify(`${o.knob} was changed by ${o.agent} (${o.observed}); ufod is restoring ${o.expected}`, "warning")),
+      events.override((o) =>
+        notify(t("toast.override", { knob: o.knob, agent: o.agent, observed: o.observed, expected: o.expected }), "warning"),
+      ),
     ];
     return () => stops.forEach((stop) => stop());
   }, [notify, refresh]);
@@ -121,41 +135,49 @@ export function App() {
         </div>
         {(Object.keys(PAGES) as Page[]).map((key) => (
           <button key={key} className={page === key ? "active" : ""} onClick={() => setPage(key)}>
-            {PAGES[key]}
+            {t(PAGES[key])}
           </button>
         ))}
         <span className="spacer" />
+        <label className="language">
+          {t("language.label")}
+          <select value={languageChoice} onChange={(e) => chooseLanguage(e.target.value as LanguageChoice)}>
+            <option value="auto">{t("language.auto", { language: t(`language.${systemLanguage}`) })}</option>
+            <option value="en">{t("language.en")}</option>
+            <option value="pt-BR">{t("language.pt-BR")}</option>
+          </select>
+        </label>
         <span className="pill">
           <i className="dot" style={{ background: mode === "control" ? "var(--good)" : mode === "observe-only" ? "var(--warning)" : "var(--critical)" }} />
-          {mode === "control" ? "Control allowed" : mode === "observe-only" ? "Observe-only" : "Daemon unavailable"}
+          {mode === "control" ? t("mode.control") : mode === "observe-only" ? t("mode.observe") : t("mode.unavailable")}
         </span>
       </nav>
       <main>
         {!inTauri && (
           <div className="banner info">
-            <span className="grow">
-              <strong>Demo data.</strong> This page is running outside the ufo application, so it shows synthetic
-              readings and is not connected to ufod.
-            </span>
+            <span className="grow">{t("demo.banner")}</span>
           </div>
         )}
         <header className="topbar">
-          <h1>{PAGES[page]}</h1>
+          <h1>{t(PAGES[page])}</h1>
           {state && (
             <>
               <span className="pill">
-                profile <strong>{state.thermal_profile ?? "unknown"}</strong>
+                {t("top.profile")} <strong>{state.thermal_profile ?? "—"}</strong>
+                <Help topic="help.platform_profile" />
               </span>
               <span className="pill">
-                <strong>{state.power_source === "ac" ? "AC" : state.power_source === "battery" ? "Battery" : "Power unknown"}</strong>
+                <strong>
+                  {state.power_source === "ac" ? t("top.ac") : state.power_source === "battery" ? t("top.battery") : t("top.power_unknown")}
+                </strong>
               </span>
               {state.cpu_effective && (
                 <span className="pill">
-                  CPU <strong>{watts(state.cpu_effective.pl1_w)}</strong> / <strong>{watts(state.cpu_effective.pl2_w)}</strong>
+                  {t("top.cpu_limits")} <strong>{watts(state.cpu_effective.pl1_w)}</strong> / <strong>{watts(state.cpu_effective.pl2_w)}</strong>
                 </span>
               )}
               <button className={gmode ? "primary" : ""} disabled={mode !== "control"} onClick={toggleGmode}>
-                G-Mode {gmode ? "on" : "off"}
+                {gmode ? t("gmode.on") : t("gmode.off")}
               </button>
             </>
           )}
@@ -164,12 +186,21 @@ export function App() {
         {state?.observe_only && page !== "diagnostics" && (
           <div className="banner warning">
             <span className="grow">
-              ufod is observe-only: {state.observe_only_reasons.join("; ")}.
+              {t("observe.banner", { reasons: state.observe_only_reasons.join("; ") })} <Help topic="help.observe" />
             </span>
-            <button onClick={() => setPage("diagnostics")}>Details</button>
+            <button onClick={() => setPage("diagnostics")}>{t("action.details")}</button>
           </div>
         )}
-        {page === "dashboard" && <Dashboard state={state} latest={latest} capabilities={capabilities} onError={onError} />}
+        {page === "dashboard" && (
+          <Dashboard
+            state={state}
+            latest={latest}
+            capabilities={capabilities}
+            limits={limits}
+            notify={notify}
+            onDiagnostics={() => setPage("diagnostics")}
+          />
+        )}
         {page === "profiles" && <Profiles state={state} capabilities={capabilities} limits={limits} notify={notify} />}
         {page === "events" && <Events onError={onError} />}
         {page === "diagnostics" && <Diagnostics status={status} state={state} notify={notify} />}

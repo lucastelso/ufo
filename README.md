@@ -19,6 +19,8 @@ Linux.
   No `acpi_call`, `nvidia-smi` or `sh -c`.
 - **Guardrails:** validated limits (`safety.toml` ∩ hardware limits), experiments with
   automatic rollback, a thermal watchdog and safe boot (only validated profiles are restored).
+- **Live control:** fan and power sliders, as in AWCC, that apply at once while they stay
+  within the factory values; going beyond them asks you to keep the change (ADR-015).
 - **Low overhead:** 1 Hz sampling, SQLite in WAL mode with automatic rollups and retention.
 
 ## Layout

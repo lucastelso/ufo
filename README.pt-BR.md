@@ -19,6 +19,9 @@ Dell G-Series / Alienware no Linux.
   NVML. Nada de `acpi_call`, `nvidia-smi` ou `sh -c`.
 - **Guardrails:** limites validados (`safety.toml` ∩ limites do hardware), experimentos com
   rollback automático, watchdog térmico e boot seguro (só perfis validados são restaurados).
+- **Controle ao vivo:** sliders de ventoinha e potência, como no AWCC, que são aplicados na hora
+  enquanto ficam dentro dos valores de fábrica; passar deles pede que você mantenha a mudança
+  (ADR-015).
 - **Baixo overhead:** coleta a 1 Hz, SQLite em modo WAL com rollups e retenção automáticos.
 
 ## Estrutura

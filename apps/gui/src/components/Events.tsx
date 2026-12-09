@@ -2,19 +2,12 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { EventDto } from "../bindings";
 import { clock, errorText } from "../format";
+import { has, t } from "../i18n";
 
-const LABELS: Record<string, string> = {
-  daemon_started: "Daemon started",
-  profile_applied: "Profile applied",
-  thermal_profile_changed: "Platform profile changed",
-  power_source_changed: "Power source changed",
-  experiment_started: "Experiment started",
-  experiment_ended: "Experiment ended",
-  watchdog_tripped: "Thermal watchdog tripped",
-  external_override: "Changed by another agent",
-  contended: "Contended",
-  boot_restore: "Boot restore",
-};
+function label(kind: string): string {
+  const key = `event.${kind}`;
+  return has(key) ? t(key) : kind;
+}
 
 export function Events({ onError }: { onError: (message: string) => void }) {
   const [rows, setRows] = useState<EventDto[]>([]);
@@ -34,17 +27,17 @@ export function Events({ onError }: { onError: (message: string) => void }) {
 
   return (
     <section className="card">
-      <h2>Events</h2>
-      <p className="subtitle">Last 7 days, newest first.</p>
+      <h2>{t("events.title")}</h2>
+      <p className="subtitle">{t("events.subtitle")}</p>
       {rows.length === 0 ? (
-        <p className="muted">No events yet.</p>
+        <p className="muted">{t("events.empty")}</p>
       ) : (
         <table>
           <thead>
             <tr>
-              <th>Time</th>
-              <th>Event</th>
-              <th>Details</th>
+              <th>{t("events.time")}</th>
+              <th>{t("events.event")}</th>
+              <th>{t("events.details")}</th>
             </tr>
           </thead>
           <tbody>
@@ -53,7 +46,7 @@ export function Events({ onError }: { onError: (message: string) => void }) {
                 <td className="num">{clock(event.ts_ms, true)}</td>
                 <td>
                   {event.kind === "watchdog_tripped" ? "⚠ " : ""}
-                  {LABELS[event.kind] ?? event.kind}
+                  {label(event.kind)}
                 </td>
                 <td className="muted">{event.detail}</td>
               </tr>
