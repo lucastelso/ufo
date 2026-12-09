@@ -1,0 +1,153 @@
+// Synthetic backend used only outside Tauri, so the interface can be developed in a plain
+// browser. Every screen shows a "demo data" banner in this mode; nothing here reaches ufod.
+
+import type {
+  CapabilitiesDto,
+  LimitsDto,
+  ProfileDto,
+  SampleDto,
+  SeriesDto,
+  StateDto,
+} from "./bindings";
+
+type Handler = (payload: unknown) => void;
+
+const listeners = new Map<string, Set<Handler>>();
+let profile = "performance";
+
+function wave(t: number, base: number, amplitude: number, period: number): number {
+  return base + amplitude * Math.sin((t / period) * 2 * Math.PI) + (Math.random() - 0.5) * amplitude * 0.3;
+}
+
+function sample(ts: number): SampleDto {
+  const t = ts / 1000;
+  const values = [
+    ["cpu.temp", wave(t, 68, 9, 240)],
+    ["gpu.temp", wave(t, 52, 4, 400)],
+    ["cpu.power", wave(t, 24, 10, 180)],
+    ["gpu.power", wave(t, 11, 4, 300)],
+    ["fan.1.rpm", wave(t, 4300, 500, 260)],
+    ["fan.2.rpm", wave(t, 4100, 450, 320)],
+  ].map(([key, value]) => ({ key: key as string, value: Math.round((value as number) * 10) / 10 }));
+  values.push({ key: "fan.1.pct", value: Math.min(100, Math.round(((values[4]?.value ?? 0) / 4800) * 100)) });
+  values.push({ key: "fan.2.pct", value: Math.min(100, Math.round(((values[5]?.value ?? 0) / 4800) * 100)) });
+  return { ts_ms: ts, values, profile, power_source: "ac" };
+}
+
+const state = (): StateDto => ({
+  observe_only: false,
+  observe_only_reasons: [],
+  thermal_profile: profile,
+  power_source: "ac",
+  turbo: true,
+  cpu_msr: { pl1_w: 60, pl2_w: 80 },
+  cpu_mmio: { pl1_w: 116, pl2_w: 116 },
+  cpu_effective: { pl1_w: 60, pl2_w: 80 },
+  fan_boost: [
+    { fan: 1, boost: 100 },
+    { fan: 2, boost: 100 },
+  ],
+  gpu: { runtime_suspended: false, power_limit_w: null, enforced_power_limit_w: 85 },
+  agents: [{ unit: "thermald.service", active_state: "active", blocks_control: false }],
+  active_profile: { name: profile, custom: false },
+  experiment: null,
+  watchdog: { armed: false, cooldown_s: 0 },
+  contended: [],
+});
+
+const capabilities: CapabilitiesDto = {
+  thermal_handler: "alienware-wmi",
+  thermal_profiles: ["low-power", "quiet", "balanced", "balanced-performance", "performance", "custom"],
+  fans: [
+    { id: 1, label: "CPU Fan", max_rpm: 4800, boost_writable: true },
+    { id: 2, label: "GPU Fan", max_rpm: 4800, boost_writable: true },
+  ],
+  cpu_power: { msr: true, mmio: true, pl2: true, energy_counter: true },
+  turbo: true,
+  gpu: {
+    name: "NVIDIA GeForce RTX 3050 6GB Laptop GPU (demo)",
+    power_limit_range: { min_w: 1, max_w: 95 },
+    default_power_limit_w: 80,
+    max_graphics_clock_mhz: 2100,
+    supports_locked_clocks: true,
+  },
+  power_source: true,
+};
+
+const limits: LimitsDto = {
+  cpu_pl1: { min_w: 15, max_w: 60 },
+  cpu_pl2_max_w: 80,
+  cpu_unavailable: null,
+  gpu_power: { min_w: 35, max_w: 95 },
+  gpu_clock_floor_mhz: 600,
+  gpu_clock_max_mhz: 2100,
+  fan_min_boost: 0,
+  fan_boost_requires_custom: true,
+  experiment_default_timeout_s: 30,
+  experiment_max_timeout_s: 300,
+};
+
+const builtin = (name: string): ProfileDto => ({
+  name,
+  status: "boot_validated",
+  builtin: true,
+  spec: { thermal_profile: name, turbo: null, cpu_limits: null, gpu_power_limit_w: null, gpu_locked_clocks: null, fan_boost: [] },
+});
+
+function series(metrics: string[], from: number, to: number, granularity: string): SeriesDto[] {
+  const step = { raw: 1000, "1m": 60_000, "5m": 300_000, "15m": 900_000, "1h": 3_600_000 }[granularity] ?? 60_000;
+  return metrics.map((key) => {
+    const points = [];
+    for (let ts = from - (from % step); ts < to; ts += step) {
+      const value = sample(ts).values.find((v) => v.key === key)?.value ?? 0;
+      points.push({ ts_ms: ts, avg: value, min: value * 0.92, max: value * 1.08, count: step / 1000 });
+    }
+    return { key, unit: "", granularity, points };
+  });
+}
+
+export const demo = {
+  async call<T>(command: string, args: Record<string, unknown>): Promise<T> {
+    const answers: Record<string, () => unknown> = {
+      daemon_status: () => ({ available: true, bus: "demo", error: null }),
+      system_info: () => ({ distribution: "demo", package_format: "rpm", appimage: false, webkit_workaround: false }),
+      get_state: state,
+      get_capabilities: () => capabilities,
+      get_limits: () => limits,
+      list_profiles: () => ["quiet", "balanced", "performance"].map(builtin),
+      apply_profile: () => {
+        profile = String(args.name);
+      },
+      toggle_gmode: () => {
+        profile = profile === "performance" ? "balanced" : "performance";
+      },
+      recent: () => {
+        const now = Date.now();
+        const seconds = Number(args.seconds);
+        return Array.from({ length: seconds }, (_, i) => sample(now - (seconds - i) * 1000));
+      },
+      query: () => series(args.metrics as string[], Number(args.from), Number(args.to), String(args.granularity)),
+      events: () => [
+        { ts_ms: Date.now() - 600_000, kind: "daemon_started", detail: "ufod 0.1.0 (demo)" },
+        { ts_ms: Date.now() - 300_000, kind: "thermal_profile_changed", detail: "balanced → performance" },
+      ],
+    };
+    const answer = answers[command];
+    if (!answer) throw new Error(`${command} is not available in demo mode`);
+    return answer() as T;
+  },
+
+  subscribe(event: string, handler: Handler): () => void {
+    let set = listeners.get(event);
+    if (!set) {
+      set = new Set();
+      listeners.set(event, set);
+    }
+    set.add(handler);
+    return () => set?.delete(handler);
+  },
+};
+
+setInterval(() => {
+  for (const handler of listeners.get("ufo://sample") ?? []) handler(sample(Date.now()));
+}, 1000);
