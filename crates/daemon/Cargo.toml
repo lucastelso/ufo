@@ -34,6 +34,7 @@ zbus_polkit = { version = "7", default-features = false, features = ["tokio"] }
 
 [dev-dependencies]
 tempfile = "3"
+toml = "1"
 ufo-hal = { workspace = true, features = ["test-support"] }
 
 [lints]

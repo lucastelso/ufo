@@ -84,3 +84,43 @@ fn activation_starts_the_hardened_unit() {
         );
     }
 }
+
+/// Every system file and binary must ship in both the .rpm and the .deb.
+#[test]
+fn rpm_and_deb_ship_the_same_files() {
+    let manifest: toml::Table = toml::from_str(
+        &fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap(),
+    )
+    .unwrap();
+    let metadata = &manifest["package"]["metadata"];
+    let deb: Vec<String> = metadata["deb"]["assets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|asset| asset[0].as_str().unwrap().to_owned())
+        .collect();
+    let rpm: Vec<String> = metadata["generate-rpm"]["assets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|asset| asset["source"].as_str().unwrap().to_owned())
+        .collect();
+
+    let mut required: Vec<String> = ["ufod", "ufoctl", "ufo-gui"]
+        .iter()
+        .map(|bin| format!("target/release/{bin}"))
+        .collect();
+    for dir in ["systemd", "polkit", "config", "desktop"] {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../packaging")
+            .join(dir);
+        for entry in fs::read_dir(path).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            required.push(format!("../../packaging/{dir}/{name}"));
+        }
+    }
+    for file in &required {
+        assert!(deb.contains(file), "the .deb lacks {file}");
+        assert!(rpm.contains(file), "the .rpm lacks {file}");
+    }
+}
