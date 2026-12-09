@@ -17,7 +17,9 @@ echo "==> web frontend"
 
 echo "==> release binaries"
 cargo build --release -p ufo-daemon -p ufo-cli
-# custom-protocol embeds the built frontend instead of loading the Vite dev server.
+# custom-protocol embeds the built frontend instead of loading the Vite dev server. Cleaning
+# first guarantees a fresh binary, never one an earlier bundler run has marked.
+cargo clean --release -p ufo-gui
 cargo build --release -p ufo-gui --features custom-protocol
 
 echo "==> .rpm and .deb"
@@ -25,8 +27,10 @@ cargo generate-rpm -p crates/daemon -o "$out/"
 cargo deb -p ufo-daemon --no-build -o "$out/"
 
 echo "==> AppImage (GUI only)"
-(cd apps/gui && npx tauri build --bundles appimage)
-cp target/release/bundle/appimage/*.AppImage "$out/"
+# A separate target directory: the bundler marks the binary it bundles as an AppImage, and
+# that binary must not end up in the .rpm or .deb.
+(cd apps/gui && CARGO_TARGET_DIR="$root/target/appimage" npx tauri build --bundles appimage)
+cp target/appimage/release/bundle/appimage/*.AppImage "$out/"
 
 echo "==> done"
 ls -lh "$out"
