@@ -11,6 +11,10 @@ export type GpuStateDto = { runtime_suspended: boolean, power_limit_w: number | 
 
 export type AgentDto = { unit: string, 
 /**
+ * False when systemd has no such unit file; such a unit can never interfere.
+ */
+installed: boolean, 
+/**
  * systemd `ActiveState` (`active`, `inactive`, …).
  */
 active_state: string, 

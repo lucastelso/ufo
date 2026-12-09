@@ -48,7 +48,11 @@ const state = (): StateDto => ({
     { fan: 2, boost: 100 },
   ],
   gpu: { runtime_suspended: false, power_limit_w: null, enforced_power_limit_w: 85 },
-  agents: [{ unit: "thermald.service", active_state: "active", blocks_control: false }],
+  agents: [
+    { unit: "thermald.service", installed: true, active_state: "active", blocks_control: false },
+    { unit: "tuned-ppd.service", installed: true, active_state: "active", blocks_control: false },
+    { unit: "power-profiles-daemon.service", installed: false, active_state: "inactive", blocks_control: false },
+  ],
   active_profile: { name: profile, custom: false },
   experiment: null,
   watchdog: { armed: false, cooldown_s: 0 },

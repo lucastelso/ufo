@@ -84,9 +84,9 @@ export function Diagnostics({ status, state, notify }: Props) {
           <table>
             <tbody>
               {state.agents.map((agent) => (
-                <tr key={agent.unit}>
+                <tr key={agent.unit} className={agent.installed ? "" : "muted"}>
                   <td>{agent.unit}</td>
-                  <td>{agent.active_state}</td>
+                  <td>{agent.installed ? agent.active_state : "not installed"}</td>
                   <td className="muted">{agent.blocks_control && agent.active_state === "active" ? "⚠ blocks ufod control" : ""}</td>
                 </tr>
               ))}

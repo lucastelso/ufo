@@ -74,6 +74,13 @@ Opcional: o perfil `throughput-performance` do tuned (escolhido pelo modo de ene
 "desempenho" do desktop) mantém `min_perf_pct=100`, e a CPU nunca desacelera. O `ufoctl doctor`
 avisa sobre isso; um modo de energia equilibrado baixa as temperaturas em idle.
 
+**power-profiles-daemon e tuned-ppd.** O ufo não precisa de nenhum dos dois: ele mesmo escreve
+o perfil de plataforma. O Fedora 41 em diante traz o `tuned-ppd`, que substitui o
+`power-profiles-daemon` (os dois pacotes conflitam) e atende ao mesmo controle de energia do
+desktop; Debian e Ubuntu trazem o `power-profiles-daemon`. Deixe instalado o que já estiver. O
+ufod acompanha as trocas de perfil feitas pelo controle e mantém seus próprios ajustes de CPU,
+ventoinhas e GPU.
+
 ## 4. Iniciar
 
 Os pacotes fazem isso na instalação. Depois de uma instalação manual:

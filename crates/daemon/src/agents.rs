@@ -16,11 +16,10 @@ const KNOWN_AGENTS: &[(&str, bool)] = &[
     ("nvidia-powerd.service", false),
 ];
 
-const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentStatus {
     pub unit: String,
+    pub installed: bool,
     pub active_state: String,
     pub blocks_control: bool,
 }
@@ -42,6 +41,7 @@ impl From<&AgentStatus> for AgentDto {
     fn from(agent: &AgentStatus) -> Self {
         Self {
             unit: agent.unit.clone(),
+            installed: agent.installed,
             active_state: agent.active_state.clone(),
             blocks_control: agent.blocks_control,
         }
@@ -54,7 +54,9 @@ impl From<&AgentStatus> for AgentDto {
     default_path = "/org/freedesktop/systemd1"
 )]
 trait SystemdManager {
-    fn get_unit(&self, name: &str) -> zbus::Result<OwnedObjectPath>;
+    /// Unlike `GetUnit`, also answers for units that are installed but not loaded, and for
+    /// units that do not exist (`LoadState` `not-found`).
+    fn load_unit(&self, name: &str) -> zbus::Result<OwnedObjectPath>;
 }
 
 #[zbus::proxy(
@@ -62,6 +64,8 @@ trait SystemdManager {
     default_service = "org.freedesktop.systemd1"
 )]
 trait SystemdUnit {
+    #[zbus(property)]
+    fn load_state(&self) -> zbus::Result<String>;
     #[zbus(property)]
     fn active_state(&self) -> zbus::Result<String>;
 }
@@ -90,24 +94,15 @@ async fn query_systemd(connection: &Connection) -> zbus::Result<Vec<AgentStatus>
     let manager = SystemdManagerProxy::new(connection).await?;
     let mut agents = Vec::with_capacity(KNOWN_AGENTS.len());
     for (unit, blocks_control) in KNOWN_AGENTS {
-        let active_state = match manager.get_unit(unit).await {
-            Ok(path) => {
-                SystemdUnitProxy::builder(connection)
-                    .path(path)
-                    .build()
-                    .await?
-                    .active_state()
-                    .await?
-            }
-            // Units that are not loaded are not running.
-            Err(zbus::Error::MethodError(name, _, _)) if name.as_str() == NO_SUCH_UNIT => {
-                "inactive".to_owned()
-            }
-            Err(error) => return Err(error),
-        };
+        let path = manager.load_unit(unit).await?;
+        let proxy = SystemdUnitProxy::builder(connection)
+            .path(path)
+            .build()
+            .await?;
         agents.push(AgentStatus {
             unit: (*unit).to_owned(),
-            active_state,
+            installed: proxy.load_state().await? != "not-found",
+            active_state: proxy.active_state().await?,
             blocks_control: *blocks_control,
         });
     }
@@ -121,6 +116,7 @@ mod tests {
     fn agent(unit: &str, state: &str, blocks: bool) -> AgentStatus {
         AgentStatus {
             unit: unit.to_owned(),
+            installed: true,
             active_state: state.to_owned(),
             blocks_control: blocks,
         }
@@ -150,8 +146,9 @@ mod tests {
         let agents = AgentDetector::Systemd(connection).detect().await.unwrap();
         for agent in &agents {
             println!(
-                "{} {} blocks={}",
+                "{} installed={} {} blocks={}",
                 agent.unit,
+                agent.installed,
                 agent.active_state,
                 agent.blocks()
             );

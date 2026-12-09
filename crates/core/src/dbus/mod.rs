@@ -82,6 +82,8 @@ pub struct GpuStateDto {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AgentDto {
     pub unit: String,
+    /// False when systemd has no such unit file; such a unit can never interfere.
+    pub installed: bool,
     /// systemd `ActiveState` (`active`, `inactive`, …).
     pub active_state: String,
     /// While active, this agent forces the daemon into observe-only mode.
@@ -541,6 +543,7 @@ mod tests {
             }),
             agents: vec![AgentDto {
                 unit: "awccd.service".to_owned(),
+                installed: true,
                 active_state: "active".to_owned(),
                 blocks_control: true,
             }],
