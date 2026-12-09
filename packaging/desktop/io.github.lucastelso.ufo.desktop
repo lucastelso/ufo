@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=ufo
+GenericName=Thermal and power control
+GenericName[pt_BR]=Controle térmico e de potência
+Comment=Monitor temperatures, power and fans; switch thermal profiles and try power limits safely
+Comment[pt_BR]=Acompanhe temperaturas, potência e ventoinhas; troque perfis térmicos e teste limites de potência com segurança
+Exec=ufo-gui
+Icon=io.github.lucastelso.ufo
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=thermal;fan;power;temperature;cpu;gpu;alienware;dell;
+StartupWMClass=ufo-gui

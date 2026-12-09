@@ -30,3 +30,7 @@ expect_used = "deny"
 dbg_macro = "deny"
 todo = "deny"
 unimplemented = "deny"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

@@ -6,7 +6,9 @@ Suíte em Rust para controle térmico, gerenciamento de ventoinhas, limitação 
 (CPU via Intel RAPL e GPU via NVIDIA NVML) e telemetria em séries temporais para notebooks
 Dell G-Series / Alienware no Linux.
 
-> **Status:** pré-alfa, em desenvolvimento. Ainda não há nada pronto para uso.
+> **Status:** pré-alfa. Os pacotes são gerados e instalam, mas o controle do hardware só foi
+> exercitado contra uma máquina simulada; a validação no hardware real está pendente
+> ([docs/INSTALL.pt-BR.md](docs/INSTALL.pt-BR.md), seção 6).
 
 ## Princípios
 
@@ -72,6 +74,13 @@ UFO_GUI_SESSION=1 npm run tauri dev
 ```
 
 Só `npm run dev` serve a interface no navegador com dados de demonstração sinalizados.
+
+Para gerar o `.rpm`, o `.deb` e o AppImage em `target/packages/` (precisa de `cargo-deb` e
+`cargo-generate-rpm`):
+
+```sh
+packaging/build.sh
+```
 
 Portão de qualidade obrigatório antes de cada commit:
 

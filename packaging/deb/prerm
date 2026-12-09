@@ -1,0 +1,7 @@
+#!/bin/sh
+# Stopping ufod rolls back a running experiment before the files go away.
+set -e
+if [ "$1" = "remove" ] && [ -d /run/systemd/system ]; then
+    systemctl disable --now ufod.service || true
+fi
+exit 0

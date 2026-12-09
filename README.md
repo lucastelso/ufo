@@ -6,7 +6,9 @@ A Rust suite for thermal control, fan management, power limiting (CPU through In
 GPU through NVIDIA NVML) and time-series telemetry for Dell G-Series / Alienware laptops on
 Linux.
 
-> **Status:** pre-alpha, under development. Nothing is ready for use yet.
+> **Status:** pre-alpha. The packages build and install, but hardware control has only been
+> exercised against a simulated machine; validation on the real hardware is pending
+> ([docs/INSTALL.md](docs/INSTALL.md), section 6).
 
 ## Principles
 
@@ -71,6 +73,13 @@ UFO_GUI_SESSION=1 npm run tauri dev
 ```
 
 `npm run dev` alone serves the interface in a browser with labeled demo data.
+
+Build the `.rpm`, the `.deb` and the AppImage into `target/packages/` (needs `cargo-deb` and
+`cargo-generate-rpm`):
+
+```sh
+packaging/build.sh
+```
 
 Mandatory quality gate before every commit:
 

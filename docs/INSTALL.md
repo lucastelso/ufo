@@ -2,16 +2,38 @@
 
 **English** | [Português (Brasil)](INSTALL.pt-BR.md)
 
-Until the `.rpm` and `.deb` packages exist, ufo is installed by hand. Every step below is
-reversible; section 5 explains how to go back to AWCC.
+ufo ships as an `.rpm` and a `.deb` that carry the daemon, the CLI and the desktop interface, and
+as an AppImage that carries only the interface. Every step below is reversible; section 5
+explains how to go back to AWCC.
 
-## 1. Build
+## 1. Install the packages
+
+| Package | Distributions |
+|---|---|
+| `ufo-<version>-1.x86_64.rpm` | Fedora 40 or newer |
+| `ufo_<version>-1_amd64.deb` | Debian 13 or newer, Ubuntu 24.04 or newer |
+| `ufo_<version>_amd64.AppImage` | the interface alone, on any recent distribution |
+
+```sh
+sudo dnf install ./ufo-0.1.0-1.x86_64.rpm      # Fedora
+sudo apt install ./ufo_0.1.0-1_amd64.deb       # Debian, Ubuntu
+```
+
+The package enables and starts `ufod`. While AWCC's `awccd` runs, ufod stays observe-only:
+migrate first (section 3). `/etc/ufo/safety.toml` is a configuration file, so upgrades keep your
+edits.
+
+The AppImage needs the daemon from the `.rpm` or `.deb`. Without it, the interface opens
+Diagnostics, where **Install package…** installs a downloaded ufo package through PackageKit
+after asking for your password.
+
+To build the packages yourself, run `packaging/build.sh`; they land in `target/packages/`.
+
+## 2. Install by hand (development)
 
 ```sh
 cargo build --release -p ufo-daemon -p ufo-cli
 ```
-
-## 2. Install
 
 Binaries go to `/usr/local/bin`; a drop-in points the unit at them. polkit reads actions only
 from `/usr/share/polkit-1/actions`.
@@ -55,6 +77,8 @@ it; a balanced power mode lowers idle temperatures.
 
 ## 4. Start
 
+The packages do this on installation. After a manual install:
+
 ```sh
 sudo systemctl enable --now ufod
 ufoctl doctor
@@ -65,6 +89,9 @@ journalctl -u ufod -b
 `ufoctl status` should say `control allowed`. Otherwise it lists why ufod stays observe-only.
 
 ## 5. Going back to AWCC
+
+Remove the package (`sudo dnf remove ufo`, or `sudo apt purge ufo`, which also deletes the
+telemetry and saved profiles), or for a manual install:
 
 ```sh
 sudo systemctl disable --now ufod
