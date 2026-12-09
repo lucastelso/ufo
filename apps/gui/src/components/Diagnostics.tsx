@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, inTauri } from "../api";
-import type { DaemonStatus, StateDto, SystemInfo } from "../bindings";
+import type { AgentDto, DaemonStatus, StateDto, SystemInfo } from "../bindings";
 import { errorText } from "../format";
+import { has, t } from "../i18n";
+import { Help } from "./Help";
 
 interface Props {
   status: DaemonStatus;
@@ -22,7 +24,7 @@ export function Diagnostics({ status, state, notify }: Props) {
   const install = async () => {
     if (!inTauri) return;
     const path = await open({
-      title: "Choose the ufo package",
+      title: t("diag.choose"),
       multiple: false,
       directory: false,
       filters: [{ name: "ufo package", extensions: format ? [format] : ["rpm", "deb"] }],
@@ -31,7 +33,7 @@ export function Diagnostics({ status, state, notify }: Props) {
     setInstalling(true);
     try {
       await api.installDaemonPackage(path);
-      notify("ufo installed; the daemon is starting", "good");
+      notify(t("diag.installed"), "good");
     } catch (e) {
       notify(errorText(e), "critical");
     } finally {
@@ -39,19 +41,29 @@ export function Diagnostics({ status, state, notify }: Props) {
     }
   };
 
+  const stateLabel = (agent: AgentDto) =>
+    !agent.installed
+      ? t("diag.state.missing")
+      : agent.active_state === "active"
+        ? t("diag.state.active")
+        : agent.active_state === "inactive"
+          ? t("diag.state.inactive")
+          : agent.active_state;
+  const agentText = (unit: string, part: "role" | "effect") => {
+    const key = `agent.${unit}.${part}`;
+    return has(key) ? t(key) : "";
+  };
+
   return (
     <div className="stack">
       <section className="card">
-        <h2>Daemon</h2>
+        <h2>{t("diag.daemon")}</h2>
         {status.available ? (
           <p>
-            ufod is running on the {status.bus} bus
-            {state?.observe_only ? ", but it is observe-only:" : " and may control the hardware."}
+            {state?.observe_only ? t("diag.running_observe", { bus: status.bus }) : t("diag.running", { bus: status.bus })}
           </p>
         ) : (
-          <p>
-            ufod is not reachable on the {status.bus} bus{status.error ? `: ${status.error}` : "."}
-          </p>
+          <p>{t("diag.unreachable", { bus: status.bus, error: status.error ? `: ${status.error}` : "." })}</p>
         )}
         {state?.observe_only && (
           <ul className="checks">
@@ -63,16 +75,13 @@ export function Diagnostics({ status, state, notify }: Props) {
         {!status.available && (
           <div className="banner info" style={{ marginTop: 12 }}>
             <span className="grow">
-              The interface needs the ufo daemon, which runs as a system service.{" "}
-              {system?.appimage
-                ? "The AppImage cannot install services by itself: download the ufo package for your distribution, then install it here (your password is asked) or from a terminal."
-                : "Install the ufo package for your distribution, then start the service."}
+              {t("diag.needs_daemon")} {system?.appimage ? t("diag.appimage") : t("diag.install_package")}
               <br />
               <code>{format === "deb" ? "sudo apt install ./ufo_*.deb" : "sudo dnf install ./ufo-*.rpm"}</code>
             </span>
             {system?.appimage && (
               <button className="primary" disabled={installing} onClick={install}>
-                {installing ? "Installing…" : "Install package…"}
+                {installing ? t("diag.installing") : t("diag.install")}
               </button>
             )}
           </div>
@@ -80,14 +89,37 @@ export function Diagnostics({ status, state, notify }: Props) {
       </section>
       {state && state.agents.length > 0 && (
         <section className="card">
-          <h2>Services that touch the same hardware</h2>
+          <h2>
+            {t("diag.services")}
+            <Help topic="help.services" />
+          </h2>
+          <p className="subtitle">{t("diag.services.subtitle")}</p>
           <table>
+            <thead>
+              <tr>
+                <th>{t("diag.service")}</th>
+                <th>{t("diag.state")}</th>
+                <th>{t("diag.role")}</th>
+                <th>{t("diag.affects")}</th>
+              </tr>
+            </thead>
             <tbody>
               {state.agents.map((agent) => (
                 <tr key={agent.unit} className={agent.installed ? "" : "muted"}>
-                  <td>{agent.unit}</td>
-                  <td>{agent.installed ? agent.active_state : "not installed"}</td>
-                  <td className="muted">{agent.blocks_control && agent.active_state === "active" ? "⚠ blocks ufod control" : ""}</td>
+                  <td>
+                    <code>{agent.unit}</code>
+                  </td>
+                  <td>
+                    <span className={`badge ${agent.installed && agent.active_state === "active" ? "on" : ""}`}>{stateLabel(agent)}</span>
+                  </td>
+                  <td>{agentText(agent.unit, "role")}</td>
+                  <td>
+                    {agent.blocks_control && agent.active_state === "active" ? (
+                      <strong className="warn">{t("diag.blocks")}</strong>
+                    ) : (
+                      agentText(agent.unit, "effect")
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -95,28 +127,30 @@ export function Diagnostics({ status, state, notify }: Props) {
         </section>
       )}
       <section className="card">
-        <h2>System</h2>
+        <h2>{t("diag.system")}</h2>
         <table>
           <tbody>
             <tr>
-              <td>Distribution</td>
+              <td>{t("diag.distribution")}</td>
               <td>{system?.distribution ?? "…"}</td>
             </tr>
             <tr>
-              <td>Package format</td>
-              <td>{format ?? "unknown"}</td>
+              <td>{t("diag.format")}</td>
+              <td>{format ?? t("diag.unknown")}</td>
             </tr>
             <tr>
-              <td>Running from an AppImage</td>
-              <td>{system?.appimage ? "yes" : "no"}</td>
+              <td>{t("diag.appimage_row")}</td>
+              <td>{system?.appimage ? t("diag.yes") : t("diag.no")}</td>
             </tr>
             <tr>
-              <td>WebKit DMA-BUF workaround</td>
-              <td>{system?.webkit_workaround ? "on (Wayland with NVIDIA)" : "off"}</td>
+              <td>{t("diag.webkit")}</td>
+              <td>{system?.webkit_workaround ? t("diag.webkit.on") : t("diag.off")}</td>
             </tr>
           </tbody>
         </table>
-        <p className="muted">More checks: <code>ufoctl doctor</code></p>
+        <p className="muted">
+          {t("diag.more")} <code>ufoctl doctor</code>
+        </p>
       </section>
     </div>
   );

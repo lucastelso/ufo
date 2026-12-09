@@ -52,6 +52,15 @@ impl From<zbus::Error> for UiError {
     }
 }
 
+/// How ufod applied manual settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ManualOutcome {
+    /// `direct`, `experiment` or `released`.
+    pub mode: String,
+    /// Id of the experiment when `mode` is `experiment`, otherwise empty.
+    pub experiment_id: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 pub struct DaemonStatus {
     pub available: bool,

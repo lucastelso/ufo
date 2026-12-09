@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { ExperimentDto } from "../bindings";
 import { errorText } from "../format";
+import { t } from "../i18n";
+import { Help } from "./Help";
 
 interface Props {
   experiment: ExperimentDto;
@@ -23,7 +25,7 @@ export function ExperimentBanner({ experiment, notify }: Props) {
     try {
       if (keep) {
         await api.confirmExperiment(experiment.id);
-        notify("Settings kept", "good");
+        notify(t("experiment.kept"), "good");
       } else {
         await api.revertExperiment(experiment.id);
       }
@@ -38,14 +40,14 @@ export function ExperimentBanner({ experiment, notify }: Props) {
     <div className="banner warning" role="alert">
       <span className="countdown">{left} s</span>
       <span className="grow">
-        <strong>Trying new settings{experiment.profile ? ` (${experiment.profile})` : ""}.</strong> They roll back
-        automatically unless you keep them; the thermal watchdog is armed.
+        <strong>{t("experiment.title", { profile: experiment.profile ? ` (${experiment.profile})` : "" })}</strong>{" "}
+        {t("experiment.body")} <Help topic="help.experiment" />
       </span>
       <button className="primary" disabled={busy} onClick={() => act(true)}>
-        Keep
+        {t("experiment.keep")}
       </button>
       <button disabled={busy} onClick={() => act(false)}>
-        Revert now
+        {t("experiment.revert")}
       </button>
     </div>
   );

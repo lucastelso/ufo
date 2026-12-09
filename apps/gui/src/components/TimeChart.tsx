@@ -1,13 +1,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
-import { clock } from "../format";
+import { clock, number } from "../format";
+import { intlLocale, t } from "../i18n";
 
 export interface ChartSeries {
   label: string;
   /** CSS custom property holding the series color, e.g. `--series-1`. */
   color: string;
   values: (number | null)[];
+}
+
+/** A horizontal reference line, such as a limit, labelled in place. */
+export interface Threshold {
+  value: number;
+  label: string;
 }
 
 interface Props {
@@ -18,6 +25,7 @@ interface Props {
   /** Timestamps in Unix milliseconds. */
   x: number[];
   series: ChartSeries[];
+  thresholds?: Threshold[];
   height?: number;
 }
 
@@ -33,27 +41,57 @@ function useDarkMode(): boolean {
   );
 }
 
-const FONT = "12px system-ui, sans-serif";
+const FONT_PX = 12;
+const FONT = `${FONT_PX}px system-ui, sans-serif`;
+const DAY_S = 86_400;
+/** Tick steps in seconds; uPlot picks the smallest that leaves `space` pixels between ticks. */
+const INCRS = [1, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1_800, 3_600, 7_200, 10_800, 21_600, 43_200, DAY_S, 2 * DAY_S, 7 * DAY_S];
+
+const measureContext = document.createElement("canvas").getContext("2d");
+
+function textWidth(text: string): number {
+  if (!measureContext) return text.length * 7;
+  measureContext.font = FONT;
+  return measureContext.measureText(text).width;
+}
 
 /** Room on the right for the longest end label, so it is never clipped. */
 function labelRoom(labels: string[]): number {
-  const context = document.createElement("canvas").getContext("2d");
-  if (!context) return 72;
-  context.font = FONT;
-  return Math.ceil(Math.max(0, ...labels.map((l) => context.measureText(l).width))) + 16;
+  return Math.ceil(Math.max(0, ...labels.map(textWidth))) + 16;
 }
 
-/** Tick labels as precise as the tick spacing needs, so no two read the same. */
-function axisTime(seconds: number, spanS: number, stepS: number): string {
-  const date = new Date(seconds * 1000);
-  if (spanS > 86_400) {
-    return date.toLocaleString([], { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-  }
-  return date.toLocaleTimeString([], {
+function timeOfDay(date: Date, seconds: boolean): string {
+  return date.toLocaleTimeString(intlLocale(), {
     hour: "2-digit",
     minute: "2-digit",
-    ...(stepS < 60 ? { second: "2-digit" } : {}),
+    ...(seconds ? { second: "2-digit" } : {}),
   });
+}
+
+function dayMonth(date: Date): string {
+  return date.toLocaleDateString(intlLocale(), { day: "2-digit", month: "2-digit" });
+}
+
+/**
+ * Tick labels: as precise as the step needs (seconds only below a minute), with the date on a
+ * second line where the day changes, or on the first tick of a window longer than a few hours.
+ */
+function timeTicks(splits: number[], spanS: number): string[] {
+  const step = splits.length > 1 ? (splits[1] ?? 0) - (splits[0] ?? 0) : spanS;
+  return splits.map((s, i) => {
+    const date = new Date(s * 1000);
+    if (step >= DAY_S) return dayMonth(date);
+    const time = timeOfDay(date, step < 60);
+    const previous = i > 0 ? new Date((splits[i - 1] ?? s) * 1000) : null;
+    const newDay = previous ? previous.toDateString() !== date.toDateString() : spanS >= 6 * 3_600;
+    return newDay ? `${time}\n${dayMonth(date)}` : time;
+  });
+}
+
+/** Minimum pixels between time ticks: the widest label plus breathing room. */
+function timeSpace(spanS: number): number {
+  const sample = timeOfDay(new Date(2000, 0, 1, 23, 59, 59), spanS < 600);
+  return Math.ceil(Math.max(textWidth(sample), textWidth(dayMonth(new Date(2000, 11, 31))))) + 40;
 }
 
 function cssVar(name: string): string {
@@ -88,7 +126,8 @@ function endLabels(labels: string[]): uPlot.Plugin {
         }
         ctx.save();
         ctx.fillStyle = cssVar("--text-primary");
-        ctx.font = `${12 * ratio}px system-ui, sans-serif`;
+        ctx.font = `${FONT_PX * ratio}px system-ui, sans-serif`;
+        ctx.textAlign = "left";
         ctx.textBaseline = "middle";
         for (const label of placed) ctx.fillText(label.text, label.x + 8 * ratio, label.y);
         ctx.restore();
@@ -97,13 +136,47 @@ function endLabels(labels: string[]): uPlot.Plugin {
   };
 }
 
-export function TimeChart({ title, subtitle, unit, digits, x, series, height = 190 }: Props) {
+/** Dashed reference lines in secondary ink, each labelled just above its left end. */
+function referenceLines(thresholds: { current: Threshold[] }): uPlot.Plugin {
+  return {
+    hooks: {
+      drawAxes: (u) => {
+        const ctx = u.ctx;
+        const ratio = window.devicePixelRatio || 1;
+        const { left, width } = u.bbox;
+        ctx.save();
+        ctx.strokeStyle = cssVar("--text-secondary");
+        ctx.fillStyle = cssVar("--text-secondary");
+        ctx.lineWidth = ratio;
+        ctx.setLineDash([4 * ratio, 4 * ratio]);
+        ctx.font = `${FONT_PX * ratio}px system-ui, sans-serif`;
+        // uPlot leaves the y axis's right alignment on the context.
+        ctx.textAlign = "left";
+        ctx.textBaseline = "bottom";
+        for (const threshold of thresholds.current) {
+          const y = Math.round(u.valToPos(threshold.value, "y", true)) + 0.5;
+          ctx.beginPath();
+          ctx.moveTo(left, y);
+          ctx.lineTo(left + width, y);
+          ctx.stroke();
+          ctx.fillText(threshold.label, left + 6 * ratio, y - 3 * ratio);
+        }
+        ctx.restore();
+      },
+    },
+  };
+}
+
+export function TimeChart({ title, subtitle, unit, digits, x, series, thresholds = [], height = 190 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const plot = useRef<uPlot | null>(null);
+  const lines = useRef<Threshold[]>(thresholds);
   const dark = useDarkMode();
   const [hover, setHover] = useState<{ idx: number; left: number; top: number } | null>(null);
   const labels = useMemo(() => series.map((s) => s.label), [series]);
   const labelKey = labels.join("|");
+  const thresholdKey = thresholds.map((l) => `${l.label}=${l.value}`).join("|");
+  lines.current = thresholds;
 
   const data = useMemo<uPlot.AlignedData>(
     () => [x.map((ms) => ms / 1000), ...series.map((s) => s.values)],
@@ -121,6 +194,7 @@ export function TimeChart({ title, subtitle, unit, digits, x, series, height = 1
       ticks: { stroke: cssVar("--baseline"), width: 1, size: 4 },
       font: FONT,
     };
+    const yLabel = (v: number) => `${number(v, Math.abs(v) < 10 && !Number.isInteger(v) ? 1 : 0)} ${unit}`;
     const options: uPlot.Options = {
       width: element.clientWidth,
       height,
@@ -130,21 +204,33 @@ export function TimeChart({ title, subtitle, unit, digits, x, series, height = 1
         drag: { x: false, y: false, setScale: false },
         points: { size: 8, width: 2, stroke: cssVar("--surface-1") },
       },
-      scales: { x: { time: true } },
+      scales: {
+        x: { time: true },
+        y: {
+          range: (_u, min, max) => {
+            const values = lines.current.map((l) => l.value);
+            const low = Math.min(min ?? Infinity, ...values);
+            const high = Math.max(max ?? -Infinity, ...values);
+            if (!Number.isFinite(low) || !Number.isFinite(high)) return [0, 1];
+            const pad = Math.max((high - low) * 0.08, high === low ? Math.abs(high) * 0.1 || 1 : 0);
+            return [Math.max(0, low - pad), high + pad];
+          },
+        },
+      },
       axes: [
         {
           ...axis,
-          values: (u, splits) => {
-            const span = (u.scales.x?.max ?? 0) - (u.scales.x?.min ?? 0);
-            const step = splits.length > 1 ? (splits[1] ?? 0) - (splits[0] ?? 0) : span;
-            return splits.map((s) => axisTime(s, span, step));
-          },
+          size: 44,
+          space: (u) => timeSpace((u.scales.x?.max ?? 0) - (u.scales.x?.min ?? 0)),
+          incrs: INCRS,
+          values: (u, splits) => timeTicks(splits, (u.scales.x?.max ?? 0) - (u.scales.x?.min ?? 0)),
         },
         {
           ...axis,
           ticks: { show: false },
-          size: 52,
-          values: (_u, ticks) => ticks.map((t) => t.toLocaleString(undefined, { maximumFractionDigits: 1 })),
+          space: 36,
+          size: (_u, values) => Math.ceil(Math.max(0, ...(values ?? []).map((v) => textWidth(String(v))))) + 14,
+          values: (_u, ticks) => ticks.map(yLabel),
         },
       ],
       series: [
@@ -165,7 +251,7 @@ export function TimeChart({ title, subtitle, unit, digits, x, series, height = 1
           },
         ],
       },
-      plugins: [endLabels(labels)],
+      plugins: [referenceLines(lines), endLabels(labels)],
     };
     const chart = new uPlot(options, data, element);
     plot.current = chart;
@@ -177,15 +263,15 @@ export function TimeChart({ title, subtitle, unit, digits, x, series, height = 1
       plot.current = null;
     };
     // Rebuilt only when the theme or the set of series changes; data updates go through setData.
-  }, [dark, labelKey, height]);
+  }, [dark, labelKey, height, unit]);
 
   useEffect(() => {
     plot.current?.setData(data);
-  }, [data]);
+  }, [data, thresholdKey]);
 
-  const format = (v: number | null | undefined) =>
-    v == null ? "—" : `${v.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits })} ${unit}`;
+  const format = (v: number | null | undefined) => (v == null ? "—" : `${number(v, digits)} ${unit}`);
   const hoveredTs = hover ? x[hover.idx] : undefined;
+  const multiDay = x.length > 0 && (x.at(-1) ?? 0) - (x[0] ?? 0) > DAY_S * 1000;
   const rows = x.slice(-12).map((ts, i) => ({ ts, index: x.length - Math.min(12, x.length) + i })).reverse();
 
   return (
@@ -204,20 +290,16 @@ export function TimeChart({ title, subtitle, unit, digits, x, series, height = 1
       )}
       <div style={{ position: "relative" }}>
         <div ref={container} className="chart" />
+        {x.length === 0 && <div className="chart-empty muted">{t("chart.no_data")}</div>}
         {hover && hoveredTs !== undefined && (
           <div
-            className="toast"
+            className="toast chart-tip"
             style={{
-              position: "absolute",
-              pointerEvents: "none",
-              left: Math.min(hover.left + 70, (container.current?.clientWidth ?? 400) - 170),
+              left: Math.min(hover.left + 70, (container.current?.clientWidth ?? 400) - 190),
               top: Math.max(0, hover.top - 10),
-              padding: "6px 10px",
-              boxShadow: "none",
-              borderLeftWidth: 1,
             }}
           >
-            <div className="muted">{clock(hoveredTs, x.length > 0 && (x.at(-1) ?? 0) - (x[0] ?? 0) > 86_400_000)}</div>
+            <div className="muted">{clock(hoveredTs, multiDay)}</div>
             {series.map((s) => (
               <div key={s.label}>
                 <i className="dot" style={{ background: `var(${s.color})`, marginRight: 6 }} />
@@ -228,11 +310,11 @@ export function TimeChart({ title, subtitle, unit, digits, x, series, height = 1
         )}
       </div>
       <details className="data">
-        <summary>Data table</summary>
+        <summary>{t("chart.table")}</summary>
         <table>
           <thead>
             <tr>
-              <th>Time</th>
+              <th>{t("chart.time")}</th>
               {series.map((s) => (
                 <th key={s.label}>{s.label}</th>
               ))}

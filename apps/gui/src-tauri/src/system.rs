@@ -53,6 +53,8 @@ pub struct SystemInfo {
     /// Running from an AppImage, which cannot install the daemon by itself.
     pub appimage: bool,
     pub webkit_workaround: bool,
+    /// Interface language from the system locale: `pt-BR` or `en`.
+    pub language: String,
 }
 
 fn os_release_field<'a>(text: &'a str, key: &str) -> Option<&'a str> {
@@ -78,6 +80,27 @@ pub fn package_format(os_release: &str) -> Option<PackageFormat> {
     }
 }
 
+/// `pt-BR` when the message locale is Portuguese, `en` otherwise. Follows gettext: `LANGUAGE`
+/// (its first entry), then `LC_ALL`, `LC_MESSAGES` and `LANG`.
+pub fn ui_language(env: impl Fn(&str) -> Option<String>) -> String {
+    let locale = ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(&env)
+        .map(|value| {
+            value
+                .split(':')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_owned()
+        })
+        .find(|value| !value.is_empty());
+    match locale {
+        Some(locale) if locale.to_ascii_lowercase().starts_with("pt") => "pt-BR".to_owned(),
+        _ => "en".to_owned(),
+    }
+}
+
 pub fn system_info(webkit_workaround: bool) -> SystemInfo {
     let os_release = fs::read_to_string("/etc/os-release").unwrap_or_default();
     SystemInfo {
@@ -87,6 +110,7 @@ pub fn system_info(webkit_workaround: bool) -> SystemInfo {
         package_format: package_format(&os_release),
         appimage: std::env::var_os("APPIMAGE").is_some(),
         webkit_workaround,
+        language: ui_language(|name| std::env::var(name).ok()),
     }
 }
 
@@ -128,6 +152,29 @@ mod tests {
             ]),
             true
         ));
+    }
+
+    #[test]
+    fn the_language_follows_the_message_locale() {
+        assert_eq!(ui_language(env(&[("LANG", "pt_BR.UTF-8")])), "pt-BR");
+        assert_eq!(ui_language(env(&[("LANG", "pt_PT.UTF-8")])), "pt-BR");
+        assert_eq!(ui_language(env(&[("LANG", "en_US.UTF-8")])), "en");
+        assert_eq!(
+            ui_language(env(&[
+                ("LANG", "en_US.UTF-8"),
+                ("LC_MESSAGES", "pt_BR.UTF-8")
+            ])),
+            "pt-BR"
+        );
+        assert_eq!(
+            ui_language(env(&[("LANGUAGE", "pt_BR:en"), ("LC_ALL", "C")])),
+            "pt-BR"
+        );
+        assert_eq!(
+            ui_language(env(&[("LANGUAGE", ""), ("LANG", "de_DE.UTF-8")])),
+            "en"
+        );
+        assert_eq!(ui_language(env(&[])), "en");
     }
 
     #[test]

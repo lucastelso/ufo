@@ -104,6 +104,14 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   juntos.
 - O `ufoctl` mostra o reforço das ventoinhas em porcentagem, além do valor bruto.
 
+- Interface: controle ao vivo no painel (reforço das ventoinhas em porcentagem, PL1/PL2,
+  potência e limite de clock da GPU, Turbo), aplicado ao soltar o slider; uma explicação (?) ao
+  lado de cada conceito; inglês e português do Brasil, seguindo o locale do sistema, com troca
+  na barra lateral; eixos de tempo com marcas espaçadas e redondas e a data numa segunda linha;
+  linhas tracejadas do watchdog e do PL1 nos gráficos; mostradores com o limite atual, o modo
+  das ventoinhas e um aviso perto do limite do watchdog; a tabela de serviços explica o que
+  cada um faz e se importa.
+
 ### Corrigido
 
 - Serviços não instalados (como o `power-profiles-daemon` no Fedora, que traz o `tuned-ppd` no

@@ -11,7 +11,7 @@ use ufo_core::dbus::{
     StateDto,
 };
 
-use crate::bridge::{Bridge, DaemonStatus, UiError};
+use crate::bridge::{Bridge, DaemonStatus, ManualOutcome, UiError};
 use crate::packagekit;
 use crate::system::{self, SystemInfo};
 
@@ -84,6 +84,19 @@ pub async fn start_experiment(
         .await?
         .start_experiment(&spec, timeout_s)
         .await?)
+}
+
+#[tauri::command]
+pub async fn set_manual(
+    bridge: Bridged<'_>,
+    spec: ProfileSpecDto,
+    timeout_s: u32,
+) -> Result<ManualOutcome> {
+    let (mode, experiment_id) = manager(&bridge).await?.set_manual(&spec, timeout_s).await?;
+    Ok(ManualOutcome {
+        mode,
+        experiment_id,
+    })
 }
 
 #[tauri::command]

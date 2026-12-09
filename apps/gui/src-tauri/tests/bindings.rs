@@ -13,7 +13,7 @@ use ufo_core::dbus::{
     RaplLimitsDto, SampleDto, SeriesDto, StateDto, WatchdogDto, WattRangeDto,
 };
 use ufo_gui::bridge::{
-    DaemonStatus, ExperimentEndedPayload, OverridePayload, UiError, WatchdogPayload,
+    DaemonStatus, ExperimentEndedPayload, ManualOutcome, OverridePayload, UiError, WatchdogPayload,
 };
 use ufo_gui::system::{PackageFormat, SystemInfo};
 
@@ -47,6 +47,7 @@ fn generate() -> String {
         EventDto::decl(&cfg),
         UiError::decl(&cfg),
         DaemonStatus::decl(&cfg),
+        ManualOutcome::decl(&cfg),
         ExperimentEndedPayload::decl(&cfg),
         WatchdogPayload::decl(&cfg),
         OverridePayload::decl(&cfg),

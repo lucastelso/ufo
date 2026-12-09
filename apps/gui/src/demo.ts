@@ -5,6 +5,7 @@ import type {
   CapabilitiesDto,
   LimitsDto,
   ProfileDto,
+  ProfileSpecDto,
   SampleDto,
   SeriesDto,
   StateDto,
@@ -14,6 +15,22 @@ type Handler = (payload: unknown) => void;
 
 const listeners = new Map<string, Set<Handler>>();
 let profile = "performance";
+let manual: ProfileSpecDto | null = null;
+
+function emit(event: string, payload: unknown): void {
+  for (const handler of listeners.get(event) ?? []) handler(payload);
+}
+
+function isEmpty(spec: ProfileSpecDto): boolean {
+  return (
+    spec.thermal_profile == null &&
+    spec.turbo == null &&
+    spec.cpu_limits == null &&
+    spec.gpu_power_limit_w == null &&
+    spec.gpu_locked_clocks == null &&
+    spec.fan_boost.length === 0
+  );
+}
 
 function wave(t: number, base: number, amplitude: number, period: number): number {
   return base + amplitude * Math.sin((t / period) * 2 * Math.PI) + (Math.random() - 0.5) * amplitude * 0.3;
@@ -37,27 +54,26 @@ function sample(ts: number): SampleDto {
 const state = (): StateDto => ({
   observe_only: false,
   observe_only_reasons: [],
-  thermal_profile: profile,
+  thermal_profile: manual?.thermal_profile ?? profile,
   power_source: "ac",
   turbo: true,
-  cpu_msr: { pl1_w: 60, pl2_w: 80 },
+  cpu_msr: manual?.cpu_limits ? { pl1_w: manual.cpu_limits.pl1_w, pl2_w: manual.cpu_limits.pl2_w } : { pl1_w: 60, pl2_w: 80 },
   cpu_mmio: { pl1_w: 116, pl2_w: 116 },
-  cpu_effective: { pl1_w: 60, pl2_w: 80 },
-  fan_boost: [
-    { fan: 1, boost: 100 },
-    { fan: 2, boost: 100 },
-  ],
+  cpu_effective: manual?.cpu_limits ? { pl1_w: manual.cpu_limits.pl1_w, pl2_w: manual.cpu_limits.pl2_w } : { pl1_w: 60, pl2_w: 80 },
+  fan_boost: [1, 2].map((fan) => ({ fan, boost: manual?.fan_boost.find((f) => f.fan === fan)?.boost ?? 100 })),
   gpu: { runtime_suspended: false, power_limit_w: null, enforced_power_limit_w: 85 },
   agents: [
     { unit: "thermald.service", installed: true, active_state: "active", blocks_control: false },
     { unit: "tuned-ppd.service", installed: true, active_state: "active", blocks_control: false },
     { unit: "power-profiles-daemon.service", installed: false, active_state: "inactive", blocks_control: false },
   ],
-  active_profile: {
-    name: profile,
-    custom: false,
-    spec: { thermal_profile: profile, turbo: null, cpu_limits: null, gpu_power_limit_w: null, gpu_locked_clocks: null, fan_boost: [] },
-  },
+  active_profile: manual
+    ? { name: "", custom: true, spec: manual }
+    : {
+        name: profile,
+        custom: false,
+        spec: { thermal_profile: profile, turbo: null, cpu_limits: null, gpu_power_limit_w: null, gpu_locked_clocks: null, fan_boost: [] },
+      },
   experiment: null,
   watchdog: { armed: false, cooldown_s: 0 },
   contended: [],
@@ -120,16 +136,38 @@ export const demo = {
   async call<T>(command: string, args: Record<string, unknown>): Promise<T> {
     const answers: Record<string, () => unknown> = {
       daemon_status: () => ({ available: true, bus: "demo", error: null }),
-      system_info: () => ({ distribution: "demo", package_format: "rpm", appimage: false, webkit_workaround: false }),
+      system_info: () => ({
+        distribution: "demo",
+        package_format: "rpm",
+        appimage: false,
+        webkit_workaround: false,
+        language: navigator.language.toLowerCase().startsWith("pt") ? "pt-BR" : "en",
+      }),
       get_state: state,
       get_capabilities: () => capabilities,
       get_limits: () => limits,
       list_profiles: () => ["quiet", "balanced", "performance"].map(builtin),
       apply_profile: () => {
         profile = String(args.name);
+        manual = null;
+        emit("ufo://state", state());
       },
+      set_manual: () => {
+        const spec = args.spec as ProfileSpecDto;
+        manual = isEmpty(spec) ? null : spec;
+        emit("ufo://state", state());
+        return { mode: manual ? "direct" : "released", experiment_id: "" };
+      },
+      restore_defaults: () => {
+        manual = null;
+        profile = "performance";
+        emit("ufo://state", state());
+      },
+      save_profile: () => undefined,
       toggle_gmode: () => {
         profile = profile === "performance" ? "balanced" : "performance";
+        manual = null;
+        emit("ufo://state", state());
       },
       recent: () => {
         const now = Date.now();
@@ -140,6 +178,7 @@ export const demo = {
       events: () => [
         { ts_ms: Date.now() - 600_000, kind: "daemon_started", detail: "ufod 0.1.0 (demo)" },
         { ts_ms: Date.now() - 300_000, kind: "thermal_profile_changed", detail: "balanced → performance" },
+        { ts_ms: Date.now() - 60_000, kind: "profile_applied", detail: "manual settings: profile custom, fan 1 boost 128" },
       ],
     };
     const answer = answers[command];

@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, events } from "../api";
-import type { CapabilitiesDto, SampleDto, StateDto } from "../bindings";
-import { celsius, errorText, rpm, value, watts } from "../format";
-import { type ChartSeries, TimeChart } from "./TimeChart";
+import type { CapabilitiesDto, LimitsDto, SampleDto, StateDto } from "../bindings";
+import { boostPercent, celsius, errorText, rpm, value, watts } from "../format";
+import { t } from "../i18n";
+import { LiveControl } from "./LiveControl";
+import { type ChartSeries, type Threshold, TimeChart } from "./TimeChart";
 
 type Range = "live" | "1h" | "6h" | "24h" | "7d";
 
 /** Window and granularity of each range; rollups only contain complete buckets. */
 const RANGES: Record<Range, { label: string; ms: number; granularity: string }> = {
-  live: { label: "Live", ms: 300_000, granularity: "raw" },
+  live: { label: "", ms: 300_000, granularity: "raw" },
   "1h": { label: "1 h", ms: 3_600_000, granularity: "raw" },
   "6h": { label: "6 h", ms: 21_600_000, granularity: "1m" },
   "24h": { label: "24 h", ms: 86_400_000, granularity: "5m" },
@@ -27,14 +29,20 @@ function fromSamples(samples: SampleDto[]): Rows {
   };
 }
 
+/** Distance to the watchdog threshold below which a tile warns. */
+const NEAR_LIMIT_C = 5;
+
 interface Props {
   state: StateDto | null;
   latest: SampleDto | null;
   capabilities: CapabilitiesDto | null;
-  onError: (message: string) => void;
+  limits: LimitsDto | null;
+  notify: (message: string, tone?: "good" | "warning" | "critical") => void;
+  onDiagnostics: () => void;
 }
 
-export function Dashboard({ state, latest, capabilities, onError }: Props) {
+export function Dashboard({ state, latest, capabilities, limits, notify, onDiagnostics }: Props) {
+  const onError = useCallback((message: string) => notify(message, "critical"), [notify]);
   const [range, setRange] = useState<Range>("live");
   const [rows, setRows] = useState<Rows>({ x: [], get: () => [] });
   const buffer = useRef<SampleDto[]>([]);
@@ -110,56 +118,118 @@ export function Dashboard({ state, latest, capabilities, onError }: Props) {
       })),
     [rows, fans],
   );
-  const averaged = range === "live" || RANGES[range].granularity === "raw" ? "per second" : `${RANGES[range].granularity} averages`;
+  const averaged =
+    range === "live" || RANGES[range].granularity === "raw"
+      ? t("range.per_second")
+      : t("range.averages", { granularity: RANGES[range].granularity });
+  const temperatureLines: Threshold[] = useMemo(
+    () =>
+      limits
+        ? [
+            { value: limits.cpu_critical_c, label: `${t("chart.watchdog", { name: "CPU" })} ${limits.cpu_critical_c} °C` },
+            { value: limits.gpu_critical_c, label: `${t("chart.watchdog", { name: "GPU" })} ${limits.gpu_critical_c} °C` },
+          ]
+        : [],
+    [limits],
+  );
+  const pl1 = state?.cpu_effective?.pl1_w ?? null;
+  const powerLines: Threshold[] = useMemo(
+    () => (pl1 == null ? [] : [{ value: pl1, label: `${t("chart.pl1")} ${watts(pl1)}` }]),
+    [pl1],
+  );
+  const near = (key: string, limit: number | undefined) => {
+    const reading = value(latest, key);
+    return reading != null && limit != null && reading >= limit - NEAR_LIMIT_C ? t("tile.near_limit", { limit }) : null;
+  };
+  const customFans = state?.thermal_profile === "custom";
 
   return (
     <>
       <div className="tiles">
-        <Tile label="CPU" color="--series-1" value={celsius(value(latest, "cpu.temp"))} detail={watts(value(latest, "cpu.power"))} />
-        <Tile label="GPU" color="--series-2" value={celsius(value(latest, "gpu.temp"))} detail={state?.gpu?.runtime_suspended ? "asleep" : watts(value(latest, "gpu.power"))} />
+        <Tile
+          label={t("tile.cpu")}
+          color="--series-1"
+          value={celsius(value(latest, "cpu.temp"))}
+          detail={pl1 == null ? watts(value(latest, "cpu.power")) : t("tile.limit", { power: watts(value(latest, "cpu.power")), limit: watts(pl1) })}
+          warning={near("cpu.temp", limits?.cpu_critical_c)}
+        />
+        <Tile
+          label={t("tile.gpu")}
+          color="--series-2"
+          value={celsius(value(latest, "gpu.temp"))}
+          detail={state?.gpu?.runtime_suspended ? t("tile.asleep") : watts(value(latest, "gpu.power"))}
+          warning={near("gpu.temp", limits?.gpu_critical_c)}
+        />
         {fans.map((fan) => {
           const pct = value(latest, `fan.${fan.id}.pct`);
+          const boost = state?.fan_boost.find((f) => f.fan === fan.id)?.boost;
+          const mode = customFans && boost != null && boost > 0 ? t("tile.boost", { pct: boostPercent(boost) }) : t("tile.auto");
           return (
             <Tile
               key={fan.id}
               label={fan.label ?? `Fan ${fan.id}`}
               color={fan.color}
               value={rpm(value(latest, `fan.${fan.id}.rpm`))}
-              detail={pct == null ? "" : `${pct}% of maximum`}
+              detail={pct == null ? mode : `${t("tile.of_max", { pct })} · ${mode}`}
             />
           );
         })}
       </div>
+      <LiveControl
+        state={state}
+        capabilities={capabilities}
+        limits={limits}
+        latest={latest}
+        notify={notify}
+        onDiagnostics={onDiagnostics}
+      />
       <div className="toolbar">
-        <div className="segmented" role="group" aria-label="Time range">
+        <div className="segmented" role="group" aria-label={t("range.label")}>
           {(Object.keys(RANGES) as Range[]).map((key) => (
             <button key={key} className={range === key ? "active" : ""} onClick={() => setRange(key)}>
-              {RANGES[key].label}
+              {key === "live" ? t("range.live") : RANGES[key].label}
             </button>
           ))}
         </div>
         <span className="muted">{averaged}</span>
       </div>
       <div className="charts">
-        <TimeChart title="Temperature" subtitle="°C" unit="°C" digits={1} x={rows.x} series={temperatures} />
-        <TimeChart title="Power" subtitle="Watts; CPU power needs the daemon to run as root" unit="W" digits={1} x={rows.x} series={power} />
+        <TimeChart
+          title={t("chart.temperature")}
+          subtitle={t("chart.temperature.subtitle")}
+          unit="°C"
+          digits={1}
+          x={rows.x}
+          series={temperatures}
+          thresholds={temperatureLines}
+        />
+        <TimeChart
+          title={t("chart.power")}
+          subtitle={t("chart.power.subtitle")}
+          unit="W"
+          digits={1}
+          x={rows.x}
+          series={power}
+          thresholds={powerLines}
+        />
         {fanSeries.length > 0 && (
-          <TimeChart title="Fans" subtitle="RPM" unit="RPM" digits={0} x={rows.x} series={fanSeries} />
+          <TimeChart title={t("chart.fans")} subtitle={t("chart.fans.subtitle")} unit="RPM" digits={0} x={rows.x} series={fanSeries} />
         )}
       </div>
     </>
   );
 }
 
-function Tile({ label, color, value: shown, detail }: { label: string; color: string; value: string; detail: string }) {
+function Tile(props: { label: string; color: string; value: string; detail: string; warning?: string | null }) {
   return (
-    <div className="card tile">
+    <div className={`card tile${props.warning ? " near" : ""}`}>
       <div className="label">
-        <i className="dot" style={{ background: `var(${color})` }} />
-        {label}
+        <i className="dot" style={{ background: `var(${props.color})` }} />
+        {props.label}
       </div>
-      <div className="value">{shown}</div>
-      <div className="detail">{detail || " "}</div>
+      <div className="value">{props.value}</div>
+      <div className="detail">{props.detail || "\u00a0"}</div>
+      {props.warning && <div className="tile-warning">{props.warning}</div>}
     </div>
   );
 }

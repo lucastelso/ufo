@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { CapabilitiesDto, LimitsDto, ProfileSpecDto } from "../bindings";
-import { describeSpec } from "../format";
+import { boostRaw, describeSpec } from "../format";
+import { t } from "../i18n";
+import { Help } from "./Help";
 
 interface Props {
   capabilities: CapabilitiesDto;
@@ -22,6 +24,7 @@ export function SettingsForm({ capabilities, limits, busy, onTry, onSave }: Prop
   const [turbo, setTurbo] = useState("");
   const [gpuPower, setGpuPower] = useState<number | null>(null);
   const [clocks, setClocks] = useState<{ min: number; max: number } | null>(null);
+  /** Boost in percent per fan. */
   const [fans, setFans] = useState<Record<number, number>>({});
   const [timeout, setTimeout] = useState(limits.experiment_default_timeout_s);
   const [name, setName] = useState("");
@@ -34,23 +37,25 @@ export function SettingsForm({ capabilities, limits, busy, onTry, onSave }: Prop
     gpu_power_limit_w: gpuPower,
     gpu_locked_clocks: clocks ? { min_mhz: clocks.min, max_mhz: clocks.max } : null,
     fan_boost: fanControl
-      ? Object.entries(fans).map(([fan, boost]) => ({ fan: Number(fan), boost }))
+      ? Object.entries(fans).map(([fan, pct]) => ({ fan: Number(fan), boost: boostRaw(pct) }))
       : [],
   };
-  const empty = describeSpec(spec) === "no changes";
+  const empty = describeSpec(spec) === t("spec.none");
   const pl2Max = limits.cpu_pl2_max_w ?? 0;
 
   return (
     <section className="card">
-      <h2>New settings</h2>
+      <h2>{t("form.title")}</h2>
       <p className="subtitle">
-        Try them as an experiment: they roll back on their own unless you keep them. Ranges come from the
-        hardware, the safety policy and the firmware.
+        {t("form.subtitle")} <Help topic="help.experiment" />
       </p>
       <div className="form">
-        <label htmlFor="thermal">Platform profile</label>
+        <label htmlFor="thermal">
+          {t("form.thermal")}
+          <Help topic="help.platform_profile" />
+        </label>
         <select id="thermal" value={thermal} onChange={(e) => setThermal(e.target.value)}>
-          <option value="">Leave unchanged</option>
+          <option value="">{t("form.unchanged")}</option>
           {capabilities.thermal_profiles.map((p) => (
             <option key={p} value={p}>
               {p}
@@ -59,8 +64,8 @@ export function SettingsForm({ capabilities, limits, busy, onTry, onSave }: Prop
         </select>
 
         <label>
-          <input type="checkbox" checked={cpu} disabled={!pl1Range} onChange={(e) => setCpu(e.target.checked)} /> CPU
-          power limits
+          <input type="checkbox" checked={cpu} disabled={!pl1Range} onChange={(e) => setCpu(e.target.checked)} /> {t("form.cpu")}
+          <Help topic="help.pl1" />
         </label>
         <div className="row">
           {pl1Range ? (
@@ -69,21 +74,21 @@ export function SettingsForm({ capabilities, limits, busy, onTry, onSave }: Prop
               <input type="number" disabled={!cpu} min={pl1Range.min_w} max={pl1Range.max_w} step={1} value={pl1} onChange={(e) => setPl1(Number(e.target.value))} />
               W PL2
               <input type="number" disabled={!cpu} min={pl1} max={pl2Max} step={1} value={pl2} onChange={(e) => setPl2(Number(e.target.value))} />
-              W
-              <span className="hint">
-                PL1 {pl1Range.min_w}–{pl1Range.max_w} W, PL2 from PL1 up to {pl2Max} W
-              </span>
+              W<span className="hint">{t("form.cpu.range", { min: pl1Range.min_w, max: pl1Range.max_w, pl2: pl2Max })}</span>
             </>
           ) : (
-            <span className="hint">{limits.cpu_unavailable ?? "not available"}</span>
+            <span className="hint">{limits.cpu_unavailable ?? t("form.not_available")}</span>
           )}
         </div>
 
-        <label htmlFor="turbo">Turbo Boost</label>
+        <label htmlFor="turbo">
+          {t("form.turbo")}
+          <Help topic="help.turbo" />
+        </label>
         <select id="turbo" value={turbo} disabled={!capabilities.turbo} onChange={(e) => setTurbo(e.target.value)}>
-          <option value="">Leave unchanged</option>
-          <option value="on">On</option>
-          <option value="off">Off</option>
+          <option value="">{t("form.unchanged")}</option>
+          <option value="on">{t("form.on")}</option>
+          <option value="off">{t("form.off")}</option>
         </select>
 
         <label>
@@ -93,16 +98,17 @@ export function SettingsForm({ capabilities, limits, busy, onTry, onSave }: Prop
             disabled={!limits.gpu_power}
             onChange={(e) => setGpuPower(e.target.checked ? (limits.gpu_power?.min_w ?? 35) + 25 : null)}
           />{" "}
-          GPU power limit
+          {t("form.gpu_power")}
+          <Help topic="help.gpu_power" />
         </label>
         <div className="row">
           {limits.gpu_power ? (
             <>
               <input type="number" disabled={gpuPower == null} min={limits.gpu_power.min_w} max={limits.gpu_power.max_w} value={gpuPower ?? ""} onChange={(e) => setGpuPower(Number(e.target.value))} />
-              W<span className="hint">{limits.gpu_power.min_w}–{limits.gpu_power.max_w} W; some laptop GPUs ignore it, locked clocks always work</span>
+              W<span className="hint">{t("form.gpu_power.range", { min: limits.gpu_power.min_w, max: limits.gpu_power.max_w })}</span>
             </>
           ) : (
-            <span className="hint">not available</span>
+            <span className="hint">{t("form.not_available")}</span>
           )}
         </div>
 
@@ -113,7 +119,8 @@ export function SettingsForm({ capabilities, limits, busy, onTry, onSave }: Prop
             disabled={!capabilities.gpu?.supports_locked_clocks}
             onChange={(e) => setClocks(e.target.checked ? { min: 300, max: Math.max(limits.gpu_clock_floor_mhz, 1200) } : null)}
           />{" "}
-          GPU locked clocks
+          {t("form.gpu_clocks")}
+          <Help topic="help.gpu_clock" />
         </label>
         <div className="row">
           {clocks ? (
@@ -121,10 +128,10 @@ export function SettingsForm({ capabilities, limits, busy, onTry, onSave }: Prop
               <input type="number" min={1} max={clocks.max} value={clocks.min} onChange={(e) => setClocks({ ...clocks, min: Number(e.target.value) })} />
               –
               <input type="number" min={limits.gpu_clock_floor_mhz} max={limits.gpu_clock_max_mhz ?? undefined} value={clocks.max} onChange={(e) => setClocks({ ...clocks, max: Number(e.target.value) })} />
-              MHz<span className="hint">maximum at least {limits.gpu_clock_floor_mhz} MHz</span>
+              MHz<span className="hint">{t("form.gpu_clocks.range", { floor: limits.gpu_clock_floor_mhz })}</span>
             </>
           ) : (
-            <span className="hint">caps the GPU clock, and with it power and heat</span>
+            <span className="hint">{t("form.gpu_clocks.hint")}</span>
           )}
         </div>
 
@@ -133,55 +140,58 @@ export function SettingsForm({ capabilities, limits, busy, onTry, onSave }: Prop
           .map((fan) => (
             <FanRow
               key={fan.id}
-              label={fan.label ?? `Fan ${fan.id}`}
+              label={t("form.fan", { fan: fan.label ?? `Fan ${fan.id}` })}
               enabled={fanControl}
-              minimum={limits.fan_min_boost}
               value={fans[fan.id]}
-              onChange={(boost) => {
+              onChange={(pct) => {
                 const next = { ...fans };
-                if (boost == null) delete next[fan.id];
-                else next[fan.id] = boost;
+                if (pct == null) delete next[fan.id];
+                else next[fan.id] = pct;
                 setFans(next);
               }}
             />
           ))}
 
-        <label htmlFor="timeout">Roll back after</label>
+        <label htmlFor="timeout">{t("form.timeout")}</label>
         <div className="row">
           <input id="timeout" type="number" min={1} max={limits.experiment_max_timeout_s} value={timeout} onChange={(e) => setTimeout(Number(e.target.value))} />
-          seconds unless kept
+          {t("form.timeout.unit")}
         </div>
       </div>
       <p className="muted">{describeSpec(spec)}</p>
       <div className="row" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button className="primary" disabled={busy || empty} onClick={() => onTry(spec, timeout)}>
-          Try for {timeout} s
+          {t("form.try", { seconds: timeout })}
         </button>
-        <input placeholder="profile name" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} />
+        <input aria-label={t("live.save.placeholder")} placeholder={t("live.save.placeholder")} value={name} onChange={(e) => setName(e.target.value.toLowerCase())} />
         <button disabled={busy || empty || !NAME.test(name)} onClick={() => onSave(name, spec)}>
-          Save as profile
+          {t("form.save")}
         </button>
       </div>
     </section>
   );
 }
 
-function FanRow(props: {
-  label: string;
-  enabled: boolean;
-  minimum: number;
-  value: number | undefined;
-  onChange: (boost: number | null) => void;
-}) {
+function FanRow(props: { label: string; enabled: boolean; value: number | undefined; onChange: (pct: number | null) => void }) {
   return (
     <>
       <label>
-        <input type="checkbox" disabled={!props.enabled} checked={props.value != null} onChange={(e) => props.onChange(e.target.checked ? 128 : null)} />{" "}
-        {props.label} boost
+        <input type="checkbox" disabled={!props.enabled} checked={props.value != null} onChange={(e) => props.onChange(e.target.checked ? 50 : null)} />{" "}
+        {props.label}
+        <Help topic="help.fan_boost" />
       </label>
       <div className="row">
-        <input type="range" min={props.minimum} max={255} disabled={props.value == null} value={props.value ?? 128} onChange={(e) => props.onChange(Number(e.target.value))} />
-        <span className="hint">{props.enabled ? (props.value ?? "—") : "needs the custom platform profile"}</span>
+        <input
+          type="range"
+          aria-label={props.label}
+          min={0}
+          max={100}
+          step={5}
+          disabled={props.value == null}
+          value={props.value ?? 50}
+          onChange={(e) => props.onChange(Number(e.target.value))}
+        />
+        <span className="hint">{props.enabled ? (props.value == null ? "—" : `+${props.value}%`) : t("form.fan.needs_custom")}</span>
       </div>
     </>
   );

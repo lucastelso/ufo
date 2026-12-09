@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import type { CapabilitiesDto, LimitsDto, ProfileDto, ProfileSpecDto, StateDto } from "../bindings";
 import { describeSpec, errorText, statusLabel } from "../format";
+import { t } from "../i18n";
+import { Help } from "./Help";
 import { SettingsForm } from "./SettingsForm";
 
 interface Props {
@@ -37,21 +39,25 @@ export function Profiles({ state, capabilities, limits, notify }: Props) {
   const timeout = limits?.experiment_default_timeout_s ?? 30;
   const active = state?.active_profile?.name;
   const blocked = Boolean(state?.experiment) || busy;
+  const own = profiles.filter((p) => !p.builtin);
 
   return (
     <div className="stack">
       <section className="card">
-        <h2>Profiles</h2>
-        <p className="subtitle">
-          Firmware profiles apply directly. Your own profiles must survive a try before they can be applied, and only
-          the ones you mark are restored at boot.
+        <h2>{t("profiles.title")}</h2>
+        <p className="subtitle">{t("profiles.subtitle")}</p>
+        <p className="flow">
+          {t("profiles.flow", { seconds: timeout })} <Help topic="help.status" />
         </p>
         <table>
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Status</th>
-              <th>Settings</th>
+              <th>{t("profiles.name")}</th>
+              <th>
+                {t("profiles.status")}
+                <Help topic="help.boot" />
+              </th>
+              <th>{t("profiles.settings")}</th>
               <th />
             </tr>
           </thead>
@@ -62,22 +68,29 @@ export function Profiles({ state, capabilities, limits, notify }: Props) {
                 <tr key={p.name}>
                   <td>
                     <strong>{p.name}</strong>
-                    {p.name === active && <span className="badge" style={{ marginLeft: 8 }}>● active</span>}
+                    {p.name === active && (
+                      <span className="badge" style={{ marginLeft: 8 }}>
+                        {t("profiles.active")}
+                      </span>
+                    )}
                   </td>
                   <td>
-                    <span className="badge">{p.builtin ? "Firmware" : (statusLabel[p.status] ?? p.status)}</span>
+                    <span className="badge">{p.builtin ? t("profiles.firmware") : statusLabel(p.status)}</span>
                   </td>
                   <td className="muted">{describeSpec(p.spec)}</td>
                   <td>
                     <div className="actions">
                       {usable && (
-                        <button disabled={blocked} onClick={() => run(() => api.applyProfile(p.name), `${p.name} applied`)}>
-                          Apply
+                        <button
+                          disabled={blocked}
+                          onClick={() => run(() => api.applyProfile(p.name), t("profiles.applied", { name: p.name }))}
+                        >
+                          {t("profiles.apply")}
                         </button>
                       )}
                       {!p.builtin && (
                         <button disabled={blocked} onClick={() => run(() => api.tryProfile(p.name, timeout))}>
-                          Try
+                          {t("profiles.try", { seconds: timeout })}
                         </button>
                       )}
                       {!p.builtin && p.status !== "draft" && (
@@ -86,16 +99,22 @@ export function Profiles({ state, capabilities, limits, notify }: Props) {
                           onClick={() =>
                             run(
                               () => api.setBootValidated(p.name, p.status !== "boot_validated"),
-                              p.status === "boot_validated" ? `${p.name} will not be restored at boot` : `${p.name} will be restored at boot`,
+                              p.status === "boot_validated"
+                                ? t("profiles.boot.disabled", { name: p.name })
+                                : t("profiles.boot.enabled", { name: p.name }),
                             )
                           }
                         >
-                          {p.status === "boot_validated" ? "Don't restore at boot" : "Restore at boot"}
+                          {p.status === "boot_validated" ? t("profiles.boot.off") : t("profiles.boot.on")}
                         </button>
                       )}
                       {!p.builtin && (
-                        <button className="danger" disabled={busy} onClick={() => run(() => api.deleteProfile(p.name), `${p.name} deleted`)}>
-                          Delete
+                        <button
+                          className="danger"
+                          disabled={busy}
+                          onClick={() => run(() => api.deleteProfile(p.name), t("profiles.deleted", { name: p.name }))}
+                        >
+                          {t("profiles.delete")}
                         </button>
                       )}
                     </div>
@@ -105,9 +124,10 @@ export function Profiles({ state, capabilities, limits, notify }: Props) {
             })}
           </tbody>
         </table>
+        {profiles.length > 0 && own.length === 0 && <p className="muted">{t("profiles.empty")}</p>}
         <div className="row" style={{ marginTop: 12 }}>
-          <button disabled={busy} onClick={() => run(() => api.restoreDefaults(), "Firmware values restored")}>
-            Restore firmware values
+          <button disabled={busy} onClick={() => run(() => api.restoreDefaults(), t("profiles.restored"))}>
+            {t("profiles.restore")}
           </button>
         </div>
       </section>
@@ -117,9 +137,7 @@ export function Profiles({ state, capabilities, limits, notify }: Props) {
           limits={limits}
           busy={blocked}
           onTry={(spec: ProfileSpecDto, timeoutS: number) => run(() => api.startExperiment(spec, timeoutS))}
-          onSave={(name: string, spec: ProfileSpecDto) =>
-            run(() => api.saveProfile(name, spec), `${name} saved as a draft; try it to confirm it`)
-          }
+          onSave={(name: string, spec: ProfileSpecDto) => run(() => api.saveProfile(name, spec), t("form.saved", { name }))}
         />
       )}
     </div>

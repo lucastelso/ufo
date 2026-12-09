@@ -103,6 +103,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the GUI together.
 - `ufoctl` shows fan boost in percent as well as the raw value.
 
+- GUI: live control on the dashboard (fan boost in percent, PL1/PL2, GPU power and clock cap,
+  Turbo), applied when a slider is released; a (?) explanation next to every concept; English
+  and Brazilian Portuguese, following the system locale with an override in the sidebar; time
+  axes with spaced, round ticks and the date on a second line; dashed watchdog and PL1 lines
+  on the charts; tiles with the current limit, fan mode and a warning near the watchdog
+  threshold; the services table explains what each service does and whether it matters.
+
 ### Fixed
 
 - Services that are not installed (such as `power-profiles-daemon` on Fedora, which ships

@@ -27,6 +27,9 @@ The AppImage needs the daemon from the `.rpm` or `.deb`. Without it, the interfa
 Diagnostics, where **Install package…** installs a downloaded ufo package through PackageKit
 after asking for your password.
 
+The interface follows the system language (Portuguese for `pt*` locales, English otherwise);
+the language selector at the bottom of the sidebar overrides it.
+
 To build the packages yourself, run `packaging/build.sh`; they land in `target/packages/`.
 
 ## 2. Install by hand (development)

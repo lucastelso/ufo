@@ -36,6 +36,7 @@ pub fn run(webkit_workaround: bool) -> ExitCode {
             commands::toggle_gmode,
             commands::restore_defaults,
             commands::start_experiment,
+            commands::set_manual,
             commands::try_profile,
             commands::confirm_experiment,
             commands::revert_experiment,
