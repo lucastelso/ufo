@@ -98,6 +98,7 @@ async fn output(setup: &Setup, args: &[&str]) -> String {
 fn awccd() -> AgentStatus {
     AgentStatus {
         unit: "awccd.service".to_owned(),
+        installed: true,
         active_state: "active".to_owned(),
         blocks_control: true,
     }

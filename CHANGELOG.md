@@ -93,3 +93,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   from AWCC and the validation steps on the hardware.
 - Bilingual documentation: English by default, with a Portuguese (pt-BR) version alongside
   each document.
+
+### Fixed
+
+- Services that are not installed (such as `power-profiles-daemon` on Fedora, which ships
+  `tuned-ppd` instead) were reported as `inactive`; ufod, `ufoctl doctor` and the GUI now report
+  them as not installed. `AgentDto` gained an `installed` field.

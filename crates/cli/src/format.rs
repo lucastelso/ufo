@@ -530,6 +530,7 @@ mod tests {
             gpu: None,
             agents: vec![AgentDto {
                 unit: "awccd.service".to_owned(),
+                installed: true,
                 active_state: "active".to_owned(),
                 blocks_control: true,
             }],

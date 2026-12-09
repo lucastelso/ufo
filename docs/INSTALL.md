@@ -75,6 +75,12 @@ Optional: the `throughput-performance` tuned profile (selected by the desktop's 
 power mode) keeps `min_perf_pct=100`, so the CPU never slows down. `ufoctl doctor` warns about
 it; a balanced power mode lowers idle temperatures.
 
+**power-profiles-daemon and tuned-ppd.** ufo needs neither: it writes the platform profile
+itself. Fedora 41 and later ship `tuned-ppd`, which replaces `power-profiles-daemon` (the two
+packages conflict) and serves the same desktop power slider; Debian and Ubuntu ship
+`power-profiles-daemon`. Whichever is present, leave it as it is. ufod follows the slider's
+profile changes and keeps its own CPU, fan and GPU settings.
+
 ## 4. Start
 
 The packages do this on installation. After a manual install:

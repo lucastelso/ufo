@@ -11,7 +11,8 @@ use zbus::OwnedObjectPath;
     default_path = "/org/freedesktop/systemd1"
 )]
 pub trait SystemdManager {
-    fn get_unit(&self, name: &str) -> zbus::Result<OwnedObjectPath>;
+    /// Also answers for units that are not loaded or do not exist (`LoadState` `not-found`).
+    fn load_unit(&self, name: &str) -> zbus::Result<OwnedObjectPath>;
 }
 
 #[zbus::proxy(
@@ -19,6 +20,8 @@ pub trait SystemdManager {
     default_service = "org.freedesktop.systemd1"
 )]
 pub trait SystemdUnit {
+    #[zbus(property)]
+    fn load_state(&self) -> zbus::Result<String>;
     #[zbus(property)]
     fn active_state(&self) -> zbus::Result<String>;
 }

@@ -150,6 +150,7 @@ impl Harness {
 pub fn awccd(state: &str) -> AgentStatus {
     AgentStatus {
         unit: "awccd.service".to_owned(),
+        installed: true,
         active_state: state.to_owned(),
         blocks_control: true,
     }

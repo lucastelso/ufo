@@ -237,6 +237,8 @@ fn nvml_check(roots: &Roots) -> Check {
 }
 
 /// Services that write to the same hardware, and what their being active means.
+const NOT_INSTALLED: &str = "not installed";
+
 const SERVICES: &[(&str, Level, &str, Option<&str>)] = &[
     (
         "awccd.service",
@@ -276,24 +278,18 @@ const SERVICES: &[(&str, Level, &str, Option<&str>)] = &[
     ),
 ];
 
+/// systemd `ActiveState` of `unit`, or `not installed` when systemd has no such unit file.
 async fn unit_state(connection: &Connection, unit: &str) -> zbus::Result<String> {
     let manager = SystemdManagerProxy::new(connection).await?;
-    match manager.get_unit(unit).await {
-        Ok(path) => {
-            SystemdUnitProxy::builder(connection)
-                .path(path)
-                .build()
-                .await?
-                .active_state()
-                .await
-        }
-        Err(zbus::Error::MethodError(name, _, _))
-            if name.as_str() == "org.freedesktop.systemd1.NoSuchUnit" =>
-        {
-            Ok("inactive".to_owned())
-        }
-        Err(error) => Err(error),
+    let path = manager.load_unit(unit).await?;
+    let unit = SystemdUnitProxy::builder(connection)
+        .path(path)
+        .build()
+        .await?;
+    if unit.load_state().await? == "not-found" {
+        return Ok(NOT_INSTALLED.to_owned());
     }
+    unit.active_state().await
 }
 
 async fn service_checks(system: Option<&Connection>) -> Vec<Check> {
@@ -310,6 +306,12 @@ async fn service_checks(system: Option<&Connection>) -> Vec<Check> {
         Ok(state) if state == "active" => {
             checks.push(check("ufod.service", Level::Ok, "active", None))
         }
+        Ok(state) if state == NOT_INSTALLED => checks.push(check(
+            "ufod.service",
+            Level::Warn,
+            state,
+            Some("install the ufo package for your distribution (docs/INSTALL.md)"),
+        )),
         Ok(state) => checks.push(check(
             "ufod.service",
             Level::Warn,

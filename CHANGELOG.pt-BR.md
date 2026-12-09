@@ -94,3 +94,9 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   com instalação manual, migração do AWCC e os passos de validação no hardware.
 - Documentação bilíngue: inglês por padrão, com versão em português (pt-BR) ao lado de cada
   documento.
+
+### Corrigido
+
+- Serviços não instalados (como o `power-profiles-daemon` no Fedora, que traz o `tuned-ppd` no
+  lugar) apareciam como `inactive`; o ufod, o `ufoctl doctor` e a interface agora os mostram como
+  não instalados. O `AgentDto` ganhou o campo `installed`.
