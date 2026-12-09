@@ -28,6 +28,8 @@ Linux.
 | `crates/telemetry` | Ring buffer, SQLite storage, rollups and retention |
 | `crates/daemon` | `ufod`: privileged service (D-Bus, watchdog, reconciliation) |
 | `crates/cli` | `ufoctl`: command-line client |
+| `apps/gui` | `ufo-gui`: desktop interface (Tauri v2, React/TypeScript, uPlot) |
+| `packaging/` | systemd unit, polkit and D-Bus policy, default safety policy, icons |
 | `docs/` | Hardware discovery, AWCC parity and architecture |
 
 ## Usage
@@ -60,6 +62,15 @@ Run the daemon without root, read-only, on the session bus:
 cargo run -p ufo-daemon -- --bus session --observe-only --state-dir /tmp/ufo-state
 cargo run -p ufo-cli -- --session status
 ```
+
+The desktop interface against that daemon, with live reload:
+
+```sh
+cd apps/gui && npm ci
+UFO_GUI_SESSION=1 npm run tauri dev
+```
+
+`npm run dev` alone serves the interface in a browser with labeled demo data.
 
 Mandatory quality gate before every commit:
 

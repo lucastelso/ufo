@@ -72,6 +72,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ask whether to keep the settings before the deadline. `doctor` reports the daemon state,
   kernel modules, platform-profile handlers, the tuned CPU frequency floor, NVML and
   conflicting services. It refuses to run as root.
+- `ufo-gui`: desktop interface in Tauri v2 with a live dashboard (stat tiles and temperature,
+  power and fan charts from live samples or rollups up to 7 days), profiles with apply, try,
+  boot restore and delete, a settings form bounded by the effective limits, an experiment
+  countdown with keep and revert, events, and diagnostics that can install the daemon package
+  through PackageKit from the AppImage. It refuses to run as root and works around the
+  WebKitGTK white screen on Wayland with NVIDIA.
+- `ufo-core`: shared D-Bus client proxies (`dbus-client` feature) and TypeScript declarations of
+  the wire types (`ts` feature).
 - Packaging: hardened `ufod.service` (exposure 1.3 in `systemd-analyze security`), polkit
   actions, system bus policy, D-Bus activation file and the default `/etc/ufo/safety.toml`,
   checked against the code by tests; `docs/INSTALL.md` with manual installation, migration

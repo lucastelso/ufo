@@ -73,6 +73,14 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   perguntam se as configurações devem ser mantidas antes do prazo. O `doctor` mostra o estado do
   daemon, os módulos do kernel, os handlers de platform profile, o piso de frequência da CPU
   imposto pelo tuned, a NVML e os serviços concorrentes. Recusa rodar como root.
+- `ufo-gui`: interface gráfica em Tauri v2 com painel ao vivo (indicadores e gráficos de
+  temperatura, potência e ventoinhas a partir das amostras ao vivo ou dos rollups de até 7 dias),
+  perfis com aplicar, testar, restaurar no boot e apagar, formulário de ajustes limitado pelas
+  faixas efetivas, contagem regressiva do experimento com manter e reverter, eventos e
+  diagnóstico capaz de instalar o pacote do daemon via PackageKit a partir do AppImage. Recusa
+  rodar como root e contorna a tela branca do WebKitGTK no Wayland com NVIDIA.
+- `ufo-core`: proxies de cliente D-Bus compartilhados (feature `dbus-client`) e declarações
+  TypeScript dos tipos de wire (feature `ts`).
 - Empacotamento: `ufod.service` endurecido (exposição 1,3 no `systemd-analyze security`),
   ações do polkit, política do barramento de sistema, arquivo de ativação D-Bus e o
   `/etc/ufo/safety.toml` padrão, conferidos contra o código por testes; `docs/INSTALL.pt-BR.md`
