@@ -277,7 +277,17 @@ All accepted on 2026-12-06.
   - At the start of `main`, if NVIDIA + Wayland are detected and the user has not set the
     variable, set `WEBKIT_DISABLE_DMABUF_RENDERER=1` (works around the WebKitGTK white screen).
   - The AppImage contains only the GUI and, without an installed daemon, shows diagnostics and
-    an installation assistant through PackageKit (D-Bus/polkit, no subprocess).
+    an installation assistant through PackageKit (D-Bus/polkit, no subprocess): the user picks
+    the downloaded ufo `.rpm`/`.deb` in a file dialog (the only plugin, `dialog:allow-open`) and
+    PackageKit installs it after polkit authentication.
+  - The Rust side only bridges: one bus connection, daemon availability through
+    `NameOwnerChanged`, signals forwarded as Tauri events, and errors returned with the daemon's
+    error kind. The D-Bus proxies are shared with the CLI (`ufo-core`, `dbus-client` feature).
+  - TypeScript types are generated from the Rust types with `ts-rs` (`ufo-core` `ts` feature);
+    a test fails when `apps/gui/src/bindings.ts` is stale.
+  - Release builds enable the `custom-protocol` feature to embed the frontend; without a built
+    frontend, `build.rs` provides a placeholder page so the cargo quality gate needs no npm.
+  - Outside Tauri, a clearly labeled demo backend serves synthetic data for frontend work.
 - **Consequences:** rich UI and charts, at the cost of more RAM and a WebKitGTK dependency.
 
 ## 3. D-Bus contract (draft v1)

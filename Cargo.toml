@@ -6,6 +6,7 @@ members = [
     "crates/telemetry",
     "crates/daemon",
     "crates/cli",
+    "apps/gui/src-tauri",
 ]
 
 [workspace.package]

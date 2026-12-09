@@ -28,6 +28,8 @@ Dell G-Series / Alienware no Linux.
 | `crates/telemetry` | Ring buffer, armazenamento SQLite, rollups e retenção |
 | `crates/daemon` | `ufod`: serviço privilegiado (D-Bus, watchdog, reconciliação) |
 | `crates/cli` | `ufoctl`: cliente de linha de comando |
+| `apps/gui` | `ufo-gui`: interface gráfica (Tauri v2, React/TypeScript, uPlot) |
+| `packaging/` | unit do systemd, política do polkit e do D-Bus, política de segurança padrão, ícones |
 | `docs/` | Descoberta de hardware, paridade com o AWCC e arquitetura |
 
 ## Uso
@@ -61,6 +63,15 @@ Para rodar o daemon sem root, somente leitura, no barramento de sessão:
 cargo run -p ufo-daemon -- --bus session --observe-only --state-dir /tmp/ufo-state
 cargo run -p ufo-cli -- --session status
 ```
+
+A interface gráfica contra esse daemon, com recarga automática:
+
+```sh
+cd apps/gui && npm ci
+UFO_GUI_SESSION=1 npm run tauri dev
+```
+
+Só `npm run dev` serve a interface no navegador com dados de demonstração sinalizados.
 
 Portão de qualidade obrigatório antes de cada commit:
 
