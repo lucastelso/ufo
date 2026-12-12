@@ -18,6 +18,7 @@ import type {
   SeriesDto,
   StateDto,
   SystemInfo,
+  TrayLabels,
   UiError,
   WatchdogPayload,
 } from "./bindings";
@@ -80,6 +81,8 @@ export const api = {
   query: (metrics: string[], from: number, to: number, granularity: string) =>
     call<SeriesDto[]>("query", { metrics, from, to, granularity }),
   events: (since: number, limit: number) => call<EventDto[]>("events", { since, limit }),
+  /** Resolves to whether the desktop has a tray to close into. */
+  configureTray: (labels: TrayLabels, keepOpen: boolean) => call<boolean>("configure_tray", { labels, keepOpen }),
   installDaemonPackage: (path: string) => call<void>("install_daemon_package", { path }),
 };
 

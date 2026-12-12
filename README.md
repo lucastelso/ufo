@@ -51,6 +51,8 @@
 - **Plays well with the desktop.** The power-mode slider of KDE and GNOME keeps working; ufo
   notices other programs that change the same settings (thermald, tuned, the firmware itself)
   and says so instead of fighting them.
+- **Stays in the tray.** Closing the window leaves an icon that switches modes. GNOME needs the
+  AppIndicator extension for that; see [INSTALL](docs/INSTALL.md#tray-icon).
 - **Explains itself.** Every concept in the app has a **?** with a plain explanation, and the
   interface speaks English and Brazilian Portuguese.
 

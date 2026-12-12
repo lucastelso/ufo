@@ -33,6 +33,30 @@ The interface follows the system language (Portuguese for `pt*` locales, English
 the language selector at the bottom of the sidebar overrides it. The theme selector next to it
 switches between light, dark and the system theme.
 
+### Tray icon
+
+Closing the window keeps ufo in the tray. Its menu switches between the firmware profiles and
+your confirmed ones, and **Quit** closes the app. Turn this off with **Keep in the tray when
+closed**, in the sidebar. Either way ufod keeps your settings applied: it does not need the app.
+
+| Desktop | What it needs |
+|---|---|
+| KDE Plasma, Xfce, Cinnamon, MATE | nothing |
+| Ubuntu's GNOME | nothing; the extension comes enabled |
+| GNOME on Fedora, Debian and others | the **AppIndicator and KStatusNotifierItem Support** extension |
+
+GNOME itself shows no tray icons. Install the extension, log out and back in, then enable it:
+
+```sh
+sudo dnf install gnome-shell-extension-appindicator     # Fedora
+sudo apt install gnome-shell-extension-appindicator     # Debian
+gnome-extensions enable appindicatorsupport@rgcjonas.gmail.com
+```
+
+Without a tray, closing the window quits ufo, and the sidebar says so. After upgrading the
+package, quit ufo from the tray and open it again: a copy that was already running stays on the
+old version.
+
 To build the packages yourself, run `packaging/build.sh`; they land in `target/packages/`.
 
 ## 2. Install by hand (development)

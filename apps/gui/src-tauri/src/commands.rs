@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use tauri::State;
+use tauri::{AppHandle, State};
 use ufo_core::dbus::client::{ManagerProxy, TelemetryProxy};
 use ufo_core::dbus::{
     CapabilitiesDto, EventDto, FanEstimateDto, LimitsDto, ProfileDto, ProfileSpecDto, SampleDto,
@@ -14,6 +14,7 @@ use ufo_core::dbus::{
 use crate::bridge::{Bridge, DaemonStatus, ManualOutcome, UiError};
 use crate::packagekit;
 use crate::system::{self, SystemInfo};
+use crate::tray;
 
 type Bridged<'a> = State<'a, Arc<Bridge>>;
 type Result<T> = std::result::Result<T, UiError>;
@@ -123,13 +124,22 @@ pub async fn revert_experiment(bridge: Bridged<'_>, id: String) -> Result<()> {
 }
 
 #[tauri::command]
-pub async fn save_profile(bridge: Bridged<'_>, name: String, spec: ProfileSpecDto) -> Result<()> {
-    Ok(manager(&bridge).await?.save_profile(&name, &spec).await?)
+pub async fn save_profile(
+    app: AppHandle,
+    bridge: Bridged<'_>,
+    name: String,
+    spec: ProfileSpecDto,
+) -> Result<()> {
+    manager(&bridge).await?.save_profile(&name, &spec).await?;
+    tray::refresh(&app).await;
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn delete_profile(bridge: Bridged<'_>, name: String) -> Result<()> {
-    Ok(manager(&bridge).await?.delete_profile(&name).await?)
+pub async fn delete_profile(app: AppHandle, bridge: Bridged<'_>, name: String) -> Result<()> {
+    manager(&bridge).await?.delete_profile(&name).await?;
+    tray::refresh(&app).await;
+    Ok(())
 }
 
 #[tauri::command]

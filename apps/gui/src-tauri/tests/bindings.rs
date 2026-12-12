@@ -16,6 +16,7 @@ use ufo_gui::bridge::{
     DaemonStatus, ExperimentEndedPayload, ManualOutcome, OverridePayload, UiError, WatchdogPayload,
 };
 use ufo_gui::system::{PackageFormat, SystemInfo};
+use ufo_gui::tray::TrayLabels;
 
 fn generate() -> String {
     // Timestamps and counts are JSON numbers, not bigints.
@@ -54,6 +55,7 @@ fn generate() -> String {
         OverridePayload::decl(&cfg),
         PackageFormat::decl(&cfg),
         SystemInfo::decl(&cfg),
+        TrayLabels::decl(&cfg),
     ];
     let mut out = String::from(
         "// Generated from the Rust types by `UFO_UPDATE_BINDINGS=1 cargo test -p ufo-gui`.\n\

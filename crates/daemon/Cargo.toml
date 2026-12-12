@@ -57,6 +57,8 @@ polkit authorization."""
 section = "utils"
 priority = "optional"
 depends = "libc6 (>= 2.34), libwebkit2gtk-4.1-0, libgtk-3-0t64 | libgtk-3-0, dbus-system-bus | dbus, polkitd | policykit-1"
+# GNOME shows the tray icon only with this extension.
+suggests = "gnome-shell-extension-appindicator"
 maintainer-scripts = "../../packaging/deb/"
 assets = [
     ["target/release/ufod", "usr/bin/", "755"],
@@ -107,3 +109,6 @@ assets = [
 [package.metadata.generate-rpm.requires]
 polkit = "*"
 dbus = "*"
+
+[package.metadata.generate-rpm.suggests]
+gnome-shell-extension-appindicator = "*"

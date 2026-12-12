@@ -281,7 +281,7 @@ Todas aceitas em 2026-12-06.
     define `WEBKIT_DISABLE_DMABUF_RENDERER=1` (contorna a tela branca do WebKitGTK).
   - O AppImage contém só a GUI e, sem daemon instalado, mostra diagnóstico e um assistente via
     PackageKit (D-Bus/polkit, sem subprocesso): o usuário escolhe o `.rpm`/`.deb` do ufo baixado
-    num diálogo de arquivo (o único plugin, `dialog:allow-open`) e o PackageKit o instala depois
+    num diálogo de arquivo (`dialog:allow-open`) e o PackageKit o instala depois
     da autenticação no polkit.
   - O lado Rust só faz a ponte: uma conexão com o barramento, disponibilidade do daemon via
     `NameOwnerChanged`, sinais repassados como eventos do Tauri e erros devolvidos com o tipo de
@@ -366,6 +366,23 @@ Todas aceitas em 2026-12-06.
 - **Consequências:** os sliders mostram mínimo, máximo e a rotação esperada, e avisam quando mais
   reforço não muda nada. Em um modelo não medido, elas aparecem depois dos primeiros minutos de
   uso. A rotação de base acompanha a temperatura, então a estimativa de Auto é só um valor recente.
+
+### ADR-018 — Ícone na bandeja e fechamento da janela
+
+- **Contexto:** o usuário quer o aplicativo à mão sem uma janela. O GNOME não mostra ícones de
+  bandeja sem uma extensão, e um aplicativo escondido sem ícone ficaria inacessível.
+- **Decisão:**
+  - O ícone usa o StatusNotifierItem por D-Bus (backend `linux-ksni` do Tauri), então os pacotes
+    não precisam da libappindicator.
+  - Fechar a janela a destrói em vez de escondê-la, o que libera a memória da webview; o ícone ou
+    uma segunda abertura a recria. O `tauri-plugin-single-instance` mantém um só processo.
+  - O ufo verifica nesse momento se há um host de bandeja. Sem ele, ou com a preferência
+    desligada, fechar a janela encerra o aplicativo.
+  - O menu aplica perfis com a mesma chamada `ApplyProfile` da janela, sob as mesmas regras do
+    polkit. A webview envia os textos traduzidos.
+  - Sem janela aberta, disparos do watchdog e trocas que falharam viram notificações.
+- **Consequências:** o ufod nunca depende do aplicativo, então encerrá-lo não muda nada no
+  hardware. Depois de atualizar o pacote, uma cópia na bandeja segue na versão antiga até sair.
 
 ## 3. Contrato D-Bus (rascunho v1)
 
