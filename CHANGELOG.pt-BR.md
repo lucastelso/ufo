@@ -9,6 +9,25 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Adicionado
+
+- **Tema claro, escuro ou do sistema**, escolhido no rodapé da barra lateral.
+- **Rotação estimada nos sliders de reforço:** o mínimo, o máximo, a rotação esperada e a diferença
+  para a atual. O ufod mede enquanto você usa as ventoinhas. No G15 5530 elas chegam à rotação
+  máxima por volta de +40 %, e o slider avisa.
+- D-Bus: `GetFanEstimates`.
+
+### Alterado
+
+- Ícone novo: um disco voador inclinado cuja barriga é uma ventoinha.
+- A barra lateral fica visível enquanto a página rola.
+
+### Corrigido
+
+- Voltar uma única ventoinha para Auto a deixava na rotação máxima, em vez de seguir a curva do
+  firmware.
+- O texto branco nos botões principais tinha pouco contraste.
+
 ## [0.2.0] - 2026-12-12
 
 ### Adicionado

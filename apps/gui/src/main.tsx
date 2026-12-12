@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { api } from "./api";
 import { App } from "./App";
 import { fromLocale, type Language } from "./i18n";
+import { startTheme } from "./theme";
 import "./styles.css";
 
 async function systemLanguage(): Promise<Language> {
@@ -12,6 +13,8 @@ async function systemLanguage(): Promise<Language> {
     return fromLocale(navigator.language);
   }
 }
+
+startTheme();
 
 const root = document.getElementById("root");
 if (root) {

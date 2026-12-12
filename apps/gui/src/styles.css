@@ -9,6 +9,8 @@
   --baseline: #c2c2c2;
   --border: rgba(11, 11, 11, 0.1);
   --accent: #257de0;
+  /* Darker than the accent: white text on it needs a 4.5:1 contrast in both themes. */
+  --accent-fill: #1d6fcd;
   --series-1: #257de0;
   --series-2: #f47230;
   --good: #0aac23;
@@ -22,21 +24,27 @@
   background: var(--page);
 }
 
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-1: #191919;
+  --page: #0b0b0b;
+  --text-primary: #efefef;
+  --text-secondary: #9c9c9c;
+  --gridline: #303030;
+  --baseline: #474747;
+  --border: rgba(255, 255, 255, 0.1);
+  --accent: #338ced;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --good-text: #53c556;
+  --wash: rgba(51, 140, 237, 0.14);
+}
+
+/* Until the script sets the theme, so a dark desktop never flashes white. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
     color-scheme: dark;
-    --surface-1: #191919;
-    --page: #0b0b0b;
-    --text-primary: #efefef;
-    --text-secondary: #9c9c9c;
-    --gridline: #303030;
-    --baseline: #474747;
-    --border: rgba(255, 255, 255, 0.1);
-    --accent: #338ced;
-    --series-1: #338ced;
-    --series-2: #e76624;
-    --good-text: #53c556;
-    --wash: rgba(51, 140, 237, 0.14);
+    background: #0b0b0b;
   }
 }
 
@@ -73,8 +81,8 @@ button:disabled {
 }
 
 button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: #ffffff;
 }
 
@@ -108,6 +116,11 @@ input[type="number"] {
   padding: 16px 12px;
   border-right: 1px solid var(--border);
   background: var(--surface-1);
+  /* The preferences at the bottom stay in view on long pages. */
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
 }
 
 .brand {
@@ -549,6 +562,10 @@ code {
   border-top: 1px solid var(--gridline);
 }
 
+.live-actions .switch {
+  margin: 0 8px;
+}
+
 .live-actions .spacer {
   flex: 1;
 }
@@ -702,7 +719,7 @@ tr.muted td {
   color: var(--text-secondary);
 }
 
-.language {
+.preference {
   display: grid;
   gap: 4px;
   font-size: 12px;
@@ -710,6 +727,6 @@ tr.muted td {
   margin: 0 4px 8px;
 }
 
-.language select {
+.preference select {
   width: 100%;
 }

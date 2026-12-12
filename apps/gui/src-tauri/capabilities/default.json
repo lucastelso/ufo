@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window may call the ufo commands and open one file dialog (to pick the daemon package). No shell or filesystem access.",
+  "description": "The main window may call the ufo commands and open one file dialog (to pick the daemon package) and set its own light or dark theme. No shell or filesystem access.",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open"]
+  "permissions": ["core:default", "core:window:allow-set-theme", "dialog:allow-open"]
 }
