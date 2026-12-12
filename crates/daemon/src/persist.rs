@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use ufo_core::power::CpuPowerLimits;
-use ufo_core::profile::ProfileName;
+use ufo_core::profile::{ProfileName, ProfileSpec};
 
 use crate::transaction::KnobSnapshot;
 
@@ -75,10 +75,21 @@ pub struct Baseline {
     pub snapshot: KnobSnapshot,
 }
 
-/// Last profile applied, restored at boot if it is boot-validated.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LastProfile {
-    pub profile: ProfileName,
+/// What the user last chose and kept, the candidate for boot restore. ufo 0.1.0 only wrote the
+/// `Profile` form.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum LastMode {
+    Profile { profile: ProfileName },
+    Manual { manual: ProfileSpec },
+}
+
+/// Choices about the daemon itself, changed over D-Bus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct DaemonSettings {
+    /// Restore the last mode at boot even when it is not a boot-validated profile.
+    #[serde(default)]
+    pub remember_mode: bool,
 }
 
 /// Highest CPU limits the firmware itself programmed, per BIOS version (ADR-005).
@@ -113,8 +124,13 @@ impl StateFiles {
         self.dir.join("baseline.json")
     }
 
-    pub fn last_profile(&self) -> PathBuf {
+    /// The file name dates from when only profiles were remembered.
+    pub fn last_mode(&self) -> PathBuf {
         self.dir.join("last-profile.json")
+    }
+
+    pub fn settings(&self) -> PathBuf {
+        self.dir.join("settings.json")
     }
 
     pub fn firmware_ceilings(&self) -> PathBuf {
@@ -154,6 +170,27 @@ mod tests {
         assert!(read_json::<Baseline>(&path).is_err());
         remove(&path).unwrap();
         remove(&path).unwrap();
+    }
+
+    #[test]
+    fn last_mode_keeps_profiles_from_0_1_0_and_manual_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = StateFiles::new(dir.path()).last_mode();
+        fs::write(&path, r#"{"profile": "low-power-cold"}"#).unwrap();
+        assert_eq!(
+            read_json::<LastMode>(&path).unwrap(),
+            Some(LastMode::Profile {
+                profile: ProfileName::new("low-power-cold").unwrap()
+            })
+        );
+        let manual = LastMode::Manual {
+            manual: ProfileSpec {
+                turbo: Some(false),
+                ..ProfileSpec::default()
+            },
+        };
+        write_json(&path, &manual).unwrap();
+        assert_eq!(read_json::<LastMode>(&path).unwrap(), Some(manual));
     }
 
     #[test]

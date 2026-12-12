@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 use std::hash::{BuildHasher, RandomState};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use ufo_core::boot::{BOOT_STABILIZATION, BootDecision, BootSentinel, decide_boot_restore};
+use ufo_core::boot::{self, BOOT_STABILIZATION, BootDecision, BootSentinel, decide_boot_restore};
 use ufo_core::capabilities::Capabilities;
 use ufo_core::dbus::{
     ActiveProfileDto, ExperimentDto, LimitsDto, ProfileDto, ProfileSpecDto, WattRangeDto,
@@ -31,7 +31,7 @@ use ufo_telemetry::EventKind;
 
 use crate::actor::HardwareSnapshot;
 use crate::dbus::{ManagerIface, UfoError};
-use crate::persist::{self, Baseline, FirmwareCeilings, LastProfile, StateFiles};
+use crate::persist::{self, Baseline, DaemonSettings, FirmwareCeilings, LastMode, StateFiles};
 use crate::profiles::{ProfileStore, is_reserved_name};
 use crate::ratelimit::RateLimiter;
 use crate::service::Inner;
@@ -46,6 +46,8 @@ pub struct ControlConfig {
     pub files: StateFiles,
     /// Wait after a platform-profile change, which the EC may follow by reprogramming limits.
     pub settle: Duration,
+    /// How long a restored platform profile is held at startup and login.
+    pub startup_hold: Duration,
 }
 
 /// Settings ufo applied and keeps reconciling.
@@ -81,8 +83,12 @@ pub(crate) struct Control {
     bios_key: String,
     files: StateFiles,
     settle: Duration,
+    startup_hold: Duration,
+    settings: DaemonSettings,
     profiles: ProfileStore,
     active: Option<Active>,
+    /// The active mode came back at startup and the user has not chosen another since.
+    restored: bool,
     experiment: Option<Running>,
     watchdog: ThermalWatchdog,
     reconciler: Reconciler,
@@ -106,6 +112,12 @@ impl Control {
                 None
             })
             .unwrap_or_default();
+        let settings = persist::read_json(&config.files.settings())
+            .unwrap_or_else(|error| {
+                tracing::warn!("daemon settings ignored, using the defaults: {error:#}");
+                None
+            })
+            .unwrap_or_default();
         let watchdog = ThermalWatchdog::new(WatchdogConfig::from_policy(
             &config.policy.watchdog,
             true,
@@ -118,8 +130,11 @@ impl Control {
             bios_key: config.bios_version.unwrap_or_else(|| "unknown".to_owned()),
             files: config.files,
             settle: config.settle,
+            startup_hold: config.startup_hold,
+            settings,
             profiles,
             active: None,
+            restored: false,
             experiment: None,
             watchdog,
             last_reconcile: None,
@@ -277,19 +292,25 @@ impl Control {
         }
     }
 
-    fn remember_last_profile(&self, name: Option<&ProfileName>) {
-        let path = self.files.last_profile();
-        let result = match name {
-            Some(profile) => persist::write_json(
-                &path,
-                &LastProfile {
-                    profile: profile.clone(),
-                },
-            ),
+    /// Records the active settings as the last mode. Called after every choice of the user and
+    /// whenever the settings are dropped, never for changes made by other programs.
+    fn store_last_mode(&mut self) {
+        self.restored = false;
+        let path = self.files.last_mode();
+        let mode = self.active.as_ref().map(|active| match &active.name {
+            Some(profile) => LastMode::Profile {
+                profile: profile.clone(),
+            },
+            None => LastMode::Manual {
+                manual: active.spec.clone(),
+            },
+        });
+        let result = match mode {
+            Some(mode) => persist::write_json(&path, &mode),
             None => persist::remove(&path),
         };
         if let Err(error) = result {
-            tracing::warn!("last profile not saved: {error:#}");
+            tracing::warn!("last mode not saved: {error:#}");
         }
     }
 }
@@ -452,7 +473,7 @@ impl Inner {
             name: Some(name.clone()),
             spec: spec.clone(),
         });
-        ctl.remember_last_profile(Some(name));
+        ctl.store_last_mode();
         ctl.reconciler.reset();
         ctl.reported_contended.clear();
         ctl.sync_watchdog();
@@ -462,6 +483,29 @@ impl Inner {
             format!("{name}: {}", describe(&spec)),
         )
         .await;
+        Ok(())
+    }
+
+    /// Applies validated settings that belong to no profile.
+    async fn apply_manual_locked(
+        &self,
+        ctl: &mut Control,
+        spec: ProfileSpec,
+    ) -> Result<(), UfoError> {
+        let snapshot = self
+            .hardware
+            .capture(ctl.capture_scope(&spec))
+            .await
+            .map_err(hardware_error)?;
+        self.transition(ctl, &spec, snapshot).await?;
+        let detail = format!("manual settings: {}", describe(&spec));
+        ctl.active = Some(Active { name: None, spec });
+        ctl.store_last_mode();
+        ctl.reconciler.reset();
+        ctl.reported_contended.clear();
+        ctl.sync_watchdog();
+        self.update_view(ctl);
+        self.record_event(EventKind::ProfileApplied, detail).await;
         Ok(())
     }
 

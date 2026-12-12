@@ -6,6 +6,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
+use ufo_core::boot::STARTUP_HOLD;
 use ufo_core::dbus::{
     CapabilitiesDto, EventDto, LimitsDto, MetricDto, MetricValueDto, ProfileDto, ProfileSpecDto,
     SampleDto, SeriesDto, StateDto,
@@ -49,6 +50,8 @@ pub trait Manager {
     fn save_profile(&self, name: &str, spec: &ProfileSpecDto) -> zbus::Result<()>;
     fn delete_profile(&self, name: &str) -> zbus::Result<()>;
     fn set_boot_validated(&self, name: &str, value: bool) -> zbus::Result<()>;
+    fn get_remember_mode(&self) -> zbus::Result<bool>;
+    fn set_remember_mode(&self, value: bool) -> zbus::Result<()>;
 
     #[zbus(signal)]
     fn state_changed(&self, state: StateDto) -> zbus::Result<()>;
@@ -100,6 +103,7 @@ pub struct Options {
     pub granted: BTreeSet<Action>,
     pub policy: SafetyPolicy,
     pub boot_id: &'static str,
+    pub startup_hold: Duration,
     pub config: DaemonConfig,
 }
 
@@ -117,6 +121,7 @@ impl Default for Options {
             .collect(),
             policy: SafetyPolicy::default(),
             boot_id: BOOT_A,
+            startup_hold: STARTUP_HOLD,
             config: DaemonConfig::default(),
         }
     }
@@ -185,6 +190,7 @@ pub async fn start(mock: &MockHal, state_dir: &Path, options: Options) -> Harnes
             bios_version: Some("1.36.0".to_owned()),
             files: StateFiles::new(state_dir),
             settle: Duration::ZERO,
+            startup_hold: options.startup_hold,
         },
     };
     let daemon = Daemon::start(server.unwrap(), services, options.config)

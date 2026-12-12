@@ -123,7 +123,7 @@ impl Inner {
             tracing::warn!("{error:#}");
         }
         ctl.active = None;
-        ctl.remember_last_profile(None);
+        ctl.store_last_mode();
         ctl.reconciler.reset();
         ctl.reported_contended.clear();
         ctl.sync_watchdog();
@@ -208,26 +208,7 @@ impl Inner {
             self.release_manual(&mut ctl).await?;
             ManualOutcome::Released
         } else if direct {
-            let snapshot = self
-                .hardware
-                .capture(ctl.capture_scope(&spec))
-                .await
-                .map_err(hardware_error)?;
-            self.transition(&ctl, &spec, snapshot).await?;
-            ctl.active = Some(Active {
-                name: None,
-                spec: spec.clone(),
-            });
-            ctl.remember_last_profile(None);
-            ctl.reconciler.reset();
-            ctl.reported_contended.clear();
-            ctl.sync_watchdog();
-            self.update_view(&ctl);
-            self.record_event(
-                EventKind::ProfileApplied,
-                format!("manual settings: {}", describe(&spec)),
-            )
-            .await;
+            self.apply_manual_locked(&mut ctl, spec).await?;
             ManualOutcome::Direct
         } else {
             let id = self
@@ -267,7 +248,7 @@ impl Inner {
             ));
         }
         ctl.active = None;
-        ctl.remember_last_profile(None);
+        ctl.store_last_mode();
         ctl.reconciler.reset();
         ctl.reported_contended.clear();
         ctl.sync_watchdog();
@@ -359,14 +340,12 @@ impl Inner {
                     tracing::warn!("profile {name} not marked confirmed: {error:#}");
                 }
             }
-            ctl.remember_last_profile(Some(name));
-        } else {
-            ctl.remember_last_profile(None);
         }
         ctl.active = Some(Active {
             name: running.profile.clone(),
             spec: running.spec.clone(),
         });
+        ctl.store_last_mode();
         ctl.reconciler.reset();
         ctl.sync_watchdog();
         self.update_view(&ctl);
@@ -447,7 +426,7 @@ impl Inner {
             .filter(|a| a.name.as_ref() == Some(&name))
         {
             active.name = None;
-            ctl.remember_last_profile(None);
+            ctl.store_last_mode();
         }
         self.update_view(&ctl);
         drop(ctl);
@@ -475,6 +454,24 @@ impl Inner {
         ctl.profiles
             .save(profile)
             .map_err(|e| UfoError::Internal(format!("{e:#}")))?;
+        Ok(())
+    }
+
+    pub(crate) async fn remember_mode(&self) -> bool {
+        self.control.lock().await.settings.remember_mode
+    }
+
+    /// The user's explicit permission to restore the last mode at boot (ADR-016).
+    pub(crate) async fn set_remember_mode(&self, value: bool) -> Result<(), UfoError> {
+        let mut ctl = self.control.lock().await;
+        self.admit(&mut ctl)?;
+        let settings = DaemonSettings {
+            remember_mode: value,
+        };
+        persist::write_json(&ctl.files.settings(), &settings)
+            .map_err(|e| UfoError::Internal(format!("{e:#}")))?;
+        ctl.settings = settings;
+        tracing::info!("remember my mode: {}", if value { "on" } else { "off" });
         Ok(())
     }
 }

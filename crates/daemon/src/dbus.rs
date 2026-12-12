@@ -209,6 +209,20 @@ impl ManagerIface {
         self.inner.set_boot_validated(&name, value).await
     }
 
+    async fn get_remember_mode(&self) -> bool {
+        self.inner.remember_mode().await
+    }
+
+    /// Whether the last mode comes back at boot without being a boot-validated profile.
+    async fn set_remember_mode(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        value: bool,
+    ) -> Result<(), UfoError> {
+        self.authorize(&header, Action::ManageProfiles).await?;
+        self.inner.set_remember_mode(value).await
+    }
+
     #[zbus(signal)]
     pub async fn state_changed(emitter: &SignalEmitter<'_>, state: StateDto) -> zbus::Result<()>;
 

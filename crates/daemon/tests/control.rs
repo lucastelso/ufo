@@ -130,12 +130,15 @@ async fn confirmed_settings_are_kept_and_reconciled() {
 async fn the_watchdog_aborts_overheating_settings() {
     let mut policy = SafetyPolicy::default();
     policy.watchdog.sustain_s = 1;
-    let (h, _state) = fresh(Options {
+    let (h, dir) = fresh(Options {
         policy,
         ..Options::default()
     })
     .await;
     let manager = h.manager().await;
+    manager.set_manual(&live_fans(110), 0).await.unwrap();
+    let last_mode = dir.path().join("last-profile.json");
+    assert!(last_mode.exists());
     let spec = ProfileSpecDto {
         thermal_profile: Some("custom".to_owned()),
         fan_boost: vec![FanBoostDto { fan: 1, boost: 200 }],
@@ -159,6 +162,7 @@ async fn the_watchdog_aborts_overheating_settings() {
     let state = manager.get_state().await.unwrap();
     assert!(state.experiment.is_none() && state.active_profile.is_none());
     assert!(state.watchdog.cooldown_s > 0);
+    assert!(!last_mode.exists(), "it must not come back at boot");
     let events = h.events().await;
     assert!(has_event(&events, "rolled back: watchdog"));
     assert!(has_event(&events, "watchdog_tripped: cpu at 97.0 °C"));
@@ -643,7 +647,7 @@ async fn manual_settings_above_the_factory_values_need_an_experiment() {
 }
 
 #[tokio::test]
-async fn manual_settings_are_refused_while_a_profile_is_tried_and_never_restored_at_boot() {
+async fn manual_settings_are_refused_while_a_profile_is_tried_and_not_restored_by_default() {
     let (h, state) = fresh(Options::default()).await;
     let manager = h.manager().await;
     manager
@@ -665,4 +669,178 @@ async fn manual_settings_are_refused_while_a_profile_is_tried_and_never_restored
     assert!(after.active_profile.is_none());
     assert_eq!(thermal(&h.mock), ThermalProfile::Performance);
     assert_eq!(fan_boost(&h.mock), vec![100, 100]);
+}
+
+async fn remembering(options: Options) -> (Harness, tempfile::TempDir) {
+    let (h, state) = fresh(options).await;
+    let manager = h.manager().await;
+    assert!(
+        !manager.get_remember_mode().await.unwrap(),
+        "off by default"
+    );
+    manager.set_remember_mode(true).await.unwrap();
+    assert!(manager.get_remember_mode().await.unwrap());
+    (h, state)
+}
+
+/// What tuned does at startup and the desktop at login.
+async fn another_program_selects(h: &Harness, profile: ThermalProfile) {
+    h.mock.with_state(|s| s.thermal_profile = profile);
+    h.daemon.sample_once().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_last_mode_comes_back_when_the_user_asked_to_remember_it() {
+    let (h, state) = remembering(Options::default()).await;
+    let manager = h.manager().await;
+    manager.set_manual(&live_fans(128), 0).await.unwrap();
+
+    let h = boot(&h.mock, state.path(), BOOT_B).await;
+    let manager = h.manager().await;
+    assert!(manager.get_remember_mode().await.unwrap());
+    assert_eq!(thermal(&h.mock), ThermalProfile::Custom);
+    assert_eq!(fan_boost(&h.mock), vec![128, 128]);
+    let after = manager.get_state().await.unwrap();
+    assert_eq!(after.active_profile.unwrap().name, "");
+    assert!(after.watchdog.armed);
+    assert!(has_event(&h.events().await, "restored manual settings"));
+
+    manager
+        .save_profile("frio", &cpu(35.0, 45.0))
+        .await
+        .unwrap();
+    let id = manager.try_profile("frio", 30).await.unwrap();
+    manager.confirm_experiment(&id).await.unwrap();
+    h.daemon.run(async {}).await.unwrap();
+    let h = boot(&h.mock, state.path(), BOOT_C).await;
+    assert_eq!(msr(&h.mock), (35.0, Some(45.0)), "confirmed is enough");
+
+    // Edited since: a draft again, which nobody has confirmed.
+    h.manager()
+        .await
+        .save_profile("frio", &cpu(40.0, 50.0))
+        .await
+        .unwrap();
+    h.daemon.run(async {}).await.unwrap();
+    let h = boot(&h.mock, state.path(), BOOT_D).await;
+    assert_eq!(msr(&h.mock), (60.0, Some(80.0)));
+
+    h.manager().await.set_remember_mode(false).await.unwrap();
+    h.manager()
+        .await
+        .set_manual(&live_fans(128), 0)
+        .await
+        .unwrap();
+    let h = boot(&h.mock, state.path(), BOOT_A).await;
+    assert_eq!(fan_boost(&h.mock), vec![100, 100]);
+    assert!(has_event(
+        &h.events().await,
+        "manual settings not restored: \"remember my mode\" is off"
+    ));
+}
+
+#[tokio::test]
+async fn an_unconfirmed_experiment_is_not_remembered() {
+    let (h, state) = remembering(Options::default()).await;
+    let manager = h.manager().await;
+    manager.apply_profile("quiet").await.unwrap();
+    manager
+        .start_experiment(&cpu(35.0, 45.0), 30)
+        .await
+        .unwrap();
+    let h = boot(&h.mock, state.path(), BOOT_B).await;
+    assert_eq!(msr(&h.mock), (60.0, Some(80.0)));
+    assert_eq!(
+        thermal(&h.mock),
+        ThermalProfile::Quiet,
+        "the mode kept before the experiment is"
+    );
+}
+
+#[tokio::test]
+async fn a_restored_mode_is_held_at_startup_and_login_but_not_against_the_user() {
+    let (h, state) = remembering(Options::default()).await;
+    let manager = h.manager().await;
+    manager.set_manual(&live_fans(128), 0).await.unwrap();
+
+    let h = boot(&h.mock, state.path(), BOOT_B).await;
+    another_program_selects(&h, ThermalProfile::Performance).await;
+    assert_eq!(thermal(&h.mock), ThermalProfile::Custom);
+    assert_eq!(fan_boost(&h.mock), vec![128, 128]);
+    h.daemon.run(async {}).await.unwrap();
+
+    reboot(&h.mock);
+    let expired = || Options {
+        boot_id: BOOT_C,
+        startup_hold: Duration::ZERO,
+        ..Options::default()
+    };
+    let h = start(&h.mock, state.path(), expired()).await;
+    another_program_selects(&h, ThermalProfile::Performance).await;
+    assert_eq!(
+        thermal(&h.mock),
+        ThermalProfile::Performance,
+        "afterwards the desktop slider is followed"
+    );
+    h.daemon.run(async {}).await.unwrap();
+
+    // Choosing something else ends the hold, and a later login does not bring it back.
+    let h = boot(&h.mock, state.path(), BOOT_D).await;
+    h.manager().await.apply_profile("quiet").await.unwrap();
+    h.daemon.on_user_session().await;
+    another_program_selects(&h, ThermalProfile::Performance).await;
+    assert_eq!(thermal(&h.mock), ThermalProfile::Performance);
+    h.daemon.run(async {}).await.unwrap();
+
+    // Long after the boot, the login renews the hold.
+    reboot(&h.mock);
+    let short = Options {
+        startup_hold: Duration::from_millis(500),
+        ..Options::default()
+    };
+    let h = start(&h.mock, state.path(), short).await;
+    tokio::time::sleep(Duration::from_millis(550)).await;
+    h.daemon.on_user_session().await;
+    another_program_selects(&h, ThermalProfile::Performance).await;
+    assert_eq!(thermal(&h.mock), ThermalProfile::Quiet);
+}
+
+#[tokio::test]
+async fn a_clean_stop_right_after_a_restore_is_not_a_failed_boot() {
+    let (h, state) = remembering(Options::default()).await;
+    h.manager()
+        .await
+        .set_manual(&live_fans(128), 0)
+        .await
+        .unwrap();
+    let h = boot(&h.mock, state.path(), BOOT_B).await;
+    let sentinel = state.path().join("boot-sentinel.json");
+    assert!(sentinel.exists());
+    h.daemon.run(async {}).await.unwrap();
+    assert!(!sentinel.exists());
+    let h = boot(&h.mock, state.path(), BOOT_C).await;
+    assert_eq!(fan_boost(&h.mock), vec![128, 128]);
+
+    // This one hangs instead.
+    let h = boot(&h.mock, state.path(), BOOT_D).await;
+    assert_eq!(fan_boost(&h.mock), vec![100, 100]);
+    assert!(has_event(
+        &h.events().await,
+        "manual settings not restored: the previous boot ended"
+    ));
+}
+
+#[tokio::test]
+async fn remembering_needs_authorization() {
+    let (h, _state) = fresh(Options {
+        granted: [Action::ApplyProfile, Action::Tune].into_iter().collect(),
+        ..Options::default()
+    })
+    .await;
+    let manager = h.manager().await;
+    assert_eq!(
+        error_name(manager.set_remember_mode(true).await),
+        error("NotAuthorized")
+    );
+    assert!(!manager.get_remember_mode().await.unwrap());
 }

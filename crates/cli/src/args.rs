@@ -50,7 +50,7 @@ pub enum Command {
     ///
     /// Values are added to the settings in effect. Within the factory values (more fan, fewer
     /// watts, capped GPU clocks) they apply at once; beyond them they run as an experiment you
-    /// confirm. Manual settings are never restored at boot.
+    /// confirm. They come back after a restart only with `ufoctl remember on`.
     Set {
         #[command(flatten)]
         spec: SpecArgs,
@@ -78,10 +78,22 @@ pub enum Command {
         #[command(subcommand)]
         action: TelemetryAction,
     },
+    /// Bring your last mode back after a restart: on, off, or show the current choice.
+    ///
+    /// Covers confirmed profiles and manual settings. Drafts, unconfirmed experiments and modes
+    /// that overheated or hung a boot never come back. Firmware profiles and the ones you
+    /// boot-validate are restored either way.
+    Remember { value: Option<Toggle> },
     /// Return every setting to the value the firmware had before ufo changed it.
     RestoreDefaults,
     /// Check the system and the daemon for common problems.
     Doctor,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Toggle {
+    On,
+    Off,
 }
 
 #[derive(Debug, Subcommand)]
