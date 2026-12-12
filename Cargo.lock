@@ -4464,7 +4464,7 @@ dependencies = [
 
 [[package]]
 name = "ufo-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4483,7 +4483,7 @@ dependencies = [
 
 [[package]]
 name = "ufo-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "proptest",
  "serde",
@@ -4495,7 +4495,7 @@ dependencies = [
 
 [[package]]
 name = "ufo-daemon"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4518,7 +4518,7 @@ dependencies = [
 
 [[package]]
 name = "ufo-gui"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "futures-util",
  "serde",
@@ -4536,7 +4536,7 @@ dependencies = [
 
 [[package]]
 name = "ufo-hal"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "nvml-wrapper",
  "serde",
@@ -4547,7 +4547,7 @@ dependencies = [
 
 [[package]]
 name = "ufo-telemetry"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "proptest",
  "rusqlite",
