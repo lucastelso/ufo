@@ -315,8 +315,23 @@ echo balanced | sudo tee "$AWP/profile"
 Also check `echo 256 | sudo tee "$AW/fan1_boost"`, which should return an error, and whether the
 boost still applies after going back to `balanced`.
 
-**Result:** _to be filled in_ — RPM per boost in each profile; does boost 0 in `custom` stop
-the fans? Does the read value match the written one?
+**Partial result (2026-12-09, from the telemetry of real use, GPU fan in `custom`, GPU at 41 to
+48 °C):**
+
+| Raw boost | RPM | Held for |
+|---|---|---|
+| 0 | 2300 | over 2 h |
+| 64 (25 %) | about 4060 | 30 s |
+| 115 and 153 | 4995 | 1 min and 42 min |
+| 100 | 4995 | 5 min |
+| 255 (CPU fan) | 5000 | hours |
+
+- Boost 0 in `custom` does not stop the fans: it leaves a base speed.
+- Full speed is reached at 100, not at 255. The kernel formula above overestimates the range, so
+  ufod learns the curve by watching the fans and starts from these three points on this model.
+- Entering `custom` sets both boosts to 0, while G-Mode (`performance`) uses 100.
+
+Still open: the base speed at higher temperatures, and the effect of boost in other profiles.
 
 ### E3 — RAPL through MSR: read-after-write and reverts
 

@@ -30,7 +30,8 @@ Diagnostics, where **Install package…** installs a downloaded ufo package thro
 after asking for your password.
 
 The interface follows the system language (Portuguese for `pt*` locales, English otherwise);
-the language selector at the bottom of the sidebar overrides it.
+the language selector at the bottom of the sidebar overrides it. The theme selector next to it
+switches between light, dark and the system theme.
 
 To build the packages yourself, run `packaging/build.sh`; they land in `target/packages/`.
 

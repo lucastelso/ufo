@@ -49,6 +49,7 @@ de testes (lint do workspace).
 | `/var/lib/ufo/firmware-ceiling.json` | root, 0600 | teto de potência aprendido do firmware, por versão de BIOS |
 | `/var/lib/ufo/baseline.json` | root, 0600 | valores do firmware capturados antes da primeira escrita do ufo no boot, + `boot_id` |
 | `/var/lib/ufo/last-profile.json` | root, 0600 | último perfil ou ajuste manual que o usuário manteve, candidato à restauração no boot |
+| `/var/lib/ufo/fan-curves.json` | root, 0600 | rotações medidas das ventoinhas por boost |
 | `/var/lib/ufo/settings.json` | root, 0600 | escolhas do daemon: "lembrar meu modo" |
 | `/var/lib/ufo/experiment.json` | root, 0600 | snapshot do experimento em andamento + `boot_id` |
 | `/var/lib/ufo/boot-sentinel.json` | root, 0600 | sentinela da restauração no boot |
@@ -350,6 +351,22 @@ Todas aceitas em 2026-12-06.
   restaurado está protegido. Se o driver NVIDIA não estiver carregado quando o ufod inicia, um
   modo com ajustes de GPU é recusado naquele boot e guardado para o próximo.
 
+### ADR-017 — As estimativas de rotação são medidas
+
+- **Contexto:** um reforço em porcentagem diz pouco sobre a rotação resultante. A fórmula da
+  documentação do kernel é linear até 255, mas o G15 5530 chega à rotação máxima em 100.
+- **Decisão:**
+  - O ufod registra a rotação em que cada ventoinha estabiliza por boost, só no perfil `custom` e
+    depois de 30 s sem mudança, suavizada no tempo e gravada quando varia 100 RPM.
+  - Pontos medidos antes para um modelo preenchem as lacunas até o ufod ter os seus. São dados,
+    consultados pelo nome da máquina, e qualquer medida próxima os substitui.
+  - `GetFanEstimates` devolve uma rotação a cada 5 % de boost, interpolada e nunca decrescente;
+    `None` abaixo do menor boost conhecido. As estimativas informam o usuário e nunca comandam o
+    controle.
+- **Consequências:** os sliders mostram mínimo, máximo e a rotação esperada, e avisam quando mais
+  reforço não muda nada. Em um modelo não medido, elas aparecem depois dos primeiros minutos de
+  uso. A rotação de base acompanha a temperatura, então a estimativa de Auto é só um valor recente.
+
 ## 3. Contrato D-Bus (rascunho v1)
 
 - **Nome:** `io.github.lucastelso.Ufo1`
@@ -362,6 +379,7 @@ Todas aceitas em 2026-12-06.
 | `GetState() → State` | método | livre |
 | `GetCapabilities() → Capabilities` | método | livre |
 | `GetLimits() → Limits` | método | livre |
+| `GetFanEstimates() → a(y, aau)` | método | livre |
 | `ListProfiles() → a(Profile)` | método | livre |
 | `ApplyProfile(name: s)` | método | `…ufo.apply-profile` |
 | `ToggleGMode()` | método | `…ufo.apply-profile` |
@@ -373,7 +391,7 @@ Todas aceitas em 2026-12-06.
 | `RevertExperiment(id: s)` | método | livre (reverter é sempre seguro) |
 | `SaveProfile(name: s, spec: ProfileSpec)` / `DeleteProfile(name: s)` | método | `…ufo.manage-profiles` |
 | `SetBootValidated(name: s, value: b)` | método | `…ufo.manage-profiles` |
-| `GetRememberMode() → b` | método | aberto |
+| `GetRememberMode() → b` | método | livre |
 | `SetRememberMode(value: b)` | método | `…ufo.manage-profiles` |
 | `StateChanged(State)` | sinal | — |
 | `ExperimentStarted(id: s, deadline_ms: x)` / `ExperimentEnded(id: s, outcome: s, reason: s)` | sinal | — |

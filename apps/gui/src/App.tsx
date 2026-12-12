@@ -3,6 +3,7 @@ import { api, events, inTauri } from "./api";
 import type { CapabilitiesDto, DaemonStatus, LimitsDto, SampleDto, StateDto } from "./bindings";
 import { errorText, reasonLabel, watts } from "./format";
 import { type Key, type Language, type LanguageChoice, resolve, setLanguage, storeChoice, storedChoice, t } from "./i18n";
+import { chooseTheme, storedTheme, type ThemeChoice, useTheme } from "./theme";
 import logo from "../src-tauri/icons/128x128.png";
 import { Dashboard } from "./components/Dashboard";
 import { Diagnostics } from "./components/Diagnostics";
@@ -41,6 +42,10 @@ export function App({ systemLanguage }: { systemLanguage: Language }) {
     storeChoice(choice);
     setLanguageChoice(choice);
   };
+
+  const [themeChoice, setThemeChoice] = useState<ThemeChoice>(storedTheme);
+  // Resolved with "auto", this is what the system asks for.
+  const theme = useTheme();
 
   const [page, setPageState] = useState<Page>(pageFromHash);
   const setPage = useCallback((next: Page) => {
@@ -151,7 +156,22 @@ export function App({ systemLanguage }: { systemLanguage: Language }) {
           </button>
         ))}
         <span className="spacer" />
-        <label className="language">
+        <label className="preference">
+          {t("theme.label")}
+          <select
+            value={themeChoice}
+            onChange={(e) => {
+              const next = e.target.value as ThemeChoice;
+              chooseTheme(next);
+              setThemeChoice(next);
+            }}
+          >
+            <option value="auto">{themeChoice === "auto" ? t("theme.auto", { theme: t(`theme.${theme}`) }) : t("theme.system")}</option>
+            <option value="light">{t("theme.light")}</option>
+            <option value="dark">{t("theme.dark")}</option>
+          </select>
+        </label>
+        <label className="preference">
           {t("language.label")}
           <select value={languageChoice} onChange={(e) => chooseLanguage(e.target.value as LanguageChoice)}>
             <option value="auto">{t("language.auto", { language: t(`language.${systemLanguage}`) })}</option>

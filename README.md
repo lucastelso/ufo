@@ -36,7 +36,7 @@
 - **Live control, as in AWCC.** Sliders for each fan's boost, the CPU's sustained (PL1) and
   peak (PL2) power, the NVIDIA GPU's power limit and clock cap, and Turbo Boost. More fan or
   fewer watts can only cool the machine down, so those changes apply the moment you release
-  the slider.
+  the slider. Each fan slider shows the speed to expect, measured on your own machine.
 - **Profiles.** The firmware's own modes (quiet, balanced, performance…) plus your own
   combinations. A profile of yours is tried with a countdown before it can be applied.
 - **Remembers your mode.** Turn on **Remember my mode after a restart** and the last profile or

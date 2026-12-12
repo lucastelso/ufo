@@ -36,7 +36,8 @@
 - **Controle ao vivo, como no AWCC.** Sliders para o reforço de cada ventoinha, a potência
   sustentada (PL1) e de pico (PL2) da CPU, o limite de potência e de clock da GPU NVIDIA e o
   Turbo Boost. Mais ventoinha ou menos watts só esfriam a máquina, então essas mudanças valem
-  no instante em que você solta o slider.
+  no instante em que você solta o slider. Cada slider de ventoinha mostra a rotação esperada,
+  medida na sua própria máquina.
 - **Perfis.** Os modos do próprio firmware (silencioso, equilibrado, desempenho…) e as suas
   combinações. Um perfil seu é testado com contagem regressiva antes de poder ser aplicado.
 - **Lembra do seu modo.** Ligue **Lembrar meu modo ao reiniciar** e o último perfil ou ajuste

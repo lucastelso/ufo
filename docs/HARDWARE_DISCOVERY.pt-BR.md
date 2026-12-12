@@ -316,8 +316,23 @@ echo balanced | sudo tee "$AWP/profile"
 Também verifique: `echo 256 | sudo tee "$AW/fan1_boost"`, que deve retornar erro, e se o boost
 continua valendo depois de voltar ao `balanced`.
 
-**Resultado:** _a preencher_ — RPM por boost em cada perfil; o boost em `custom` com valor 0
-deixa as ventoinhas paradas? A leitura bate com o valor escrito?
+**Resultado parcial (2026-12-09, da telemetria de uso real, ventoinha da GPU em `custom`, GPU entre
+41 e 48 °C):**
+
+| Boost bruto | RPM | Mantido por |
+|---|---|---|
+| 0 | 2300 | mais de 2 h |
+| 64 (25 %) | cerca de 4060 | 30 s |
+| 115 e 153 | 4995 | 1 min e 42 min |
+| 100 | 4995 | 5 min |
+| 255 (ventoinha da CPU) | 5000 | horas |
+
+- Boost 0 em `custom` não para as ventoinhas: elas ficam em uma rotação de base.
+- A rotação máxima chega em 100, não em 255. A fórmula do kernel acima superestima a faixa, então o
+  ufod aprende a curva observando as ventoinhas e parte destes três pontos neste modelo.
+- Entrar em `custom` zera os dois boosts, enquanto o G-Mode (`performance`) usa 100.
+
+Em aberto: a rotação de base em temperaturas mais altas e o efeito do boost nos outros perfis.
 
 ### E3 — RAPL via MSR: read-after-write e reversões
 

@@ -49,6 +49,7 @@ tests (workspace lint).
 | `/var/lib/ufo/firmware-ceiling.json` | root, 0600 | power ceiling learned from the firmware, per BIOS version |
 | `/var/lib/ufo/baseline.json` | root, 0600 | firmware values captured before ufo's first write in the boot, + `boot_id` |
 | `/var/lib/ufo/last-profile.json` | root, 0600 | last profile or manual settings the user kept, candidate for boot restore |
+| `/var/lib/ufo/fan-curves.json` | root, 0600 | fan speeds measured per boost |
 | `/var/lib/ufo/settings.json` | root, 0600 | daemon choices: "remember my mode" |
 | `/var/lib/ufo/experiment.json` | root, 0600 | snapshot of the running experiment + `boot_id` |
 | `/var/lib/ufo/boot-sentinel.json` | root, 0600 | boot restore sentinel |
@@ -347,6 +348,21 @@ All accepted on 2026-12-06.
   NVIDIA driver is not loaded when ufod starts, a mode with GPU settings is refused for that boot
   and kept for the next one.
 
+### ADR-017 — Fan speed estimates are measured
+
+- **Context:** a boost in percent says little about the resulting speed. The formula in the kernel
+  documentation is linear up to 255, but the G15 5530 reaches full speed at 100.
+- **Decision:**
+  - ufod records the speed at which each fan settles per boost, only in the `custom` profile and
+    after 30 s without a change, smoothed over time and saved when it moves by 100 RPM.
+  - Points measured beforehand for a model fill the gaps until ufod has its own. They are data,
+    looked up by the machine name, and any measurement nearby replaces them.
+  - `GetFanEstimates` returns one speed per 5 % of boost, interpolated and never decreasing;
+    `None` below the lowest boost known. The estimates inform the user and never drive control.
+- **Consequences:** the sliders show a minimum, a maximum and the expected speed, and say when
+  more boost changes nothing. On an unmeasured model they appear after the first minutes of use.
+  The base speed follows the temperature, so the estimate for Auto is only a recent value.
+
 ## 3. D-Bus contract (draft v1)
 
 - **Name:** `io.github.lucastelso.Ufo1`
@@ -359,6 +375,7 @@ All accepted on 2026-12-06.
 | `GetState() → State` | method | open |
 | `GetCapabilities() → Capabilities` | method | open |
 | `GetLimits() → Limits` | method | open |
+| `GetFanEstimates() → a(y, aau)` | method | open |
 | `ListProfiles() → a(Profile)` | method | open |
 | `ApplyProfile(name: s)` | method | `…ufo.apply-profile` |
 | `ToggleGMode()` | method | `…ufo.apply-profile` |

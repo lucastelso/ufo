@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { clock, number } from "../format";
 import { intlLocale, t } from "../i18n";
+import { useTheme } from "../theme";
 
 export interface ChartSeries {
   label: string;
@@ -27,18 +28,6 @@ interface Props {
   series: ChartSeries[];
   thresholds?: Threshold[];
   height?: number;
-}
-
-const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
-
-function useDarkMode(): boolean {
-  return useSyncExternalStore(
-    (notify) => {
-      darkQuery.addEventListener("change", notify);
-      return () => darkQuery.removeEventListener("change", notify);
-    },
-    () => darkQuery.matches,
-  );
 }
 
 const FONT_PX = 12;
@@ -171,7 +160,7 @@ export function TimeChart({ title, subtitle, unit, digits, x, series, thresholds
   const container = useRef<HTMLDivElement>(null);
   const plot = useRef<uPlot | null>(null);
   const lines = useRef<Threshold[]>(thresholds);
-  const dark = useDarkMode();
+  const theme = useTheme();
   const [hover, setHover] = useState<{ idx: number; left: number; top: number } | null>(null);
   const labels = useMemo(() => series.map((s) => s.label), [series]);
   const labelKey = labels.join("|");
@@ -263,7 +252,7 @@ export function TimeChart({ title, subtitle, unit, digits, x, series, thresholds
       plot.current = null;
     };
     // Rebuilt only when the theme or the set of series changes; data updates go through setData.
-  }, [dark, labelKey, height, unit]);
+  }, [theme, labelKey, height, unit]);
 
   useEffect(() => {
     plot.current?.setData(data);

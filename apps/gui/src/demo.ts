@@ -15,7 +15,17 @@ type Handler = (payload: unknown) => void;
 
 const listeners = new Map<string, Set<Handler>>();
 let profile = "performance";
-let manual: ProfileSpecDto | null = null;
+let manual: ProfileSpecDto | null = {
+  thermal_profile: "custom",
+  turbo: null,
+  cpu_limits: { pl1_w: 45, pl2_w: 65 },
+  gpu_power_limit_w: null,
+  gpu_locked_clocks: null,
+  fan_boost: [
+    { fan: 1, boost: 64 },
+    { fan: 2, boost: 38 },
+  ],
+};
 let remember = false;
 
 function emit(event: string, payload: unknown): void {
@@ -37,6 +47,15 @@ function wave(t: number, base: number, amplitude: number, period: number): numbe
   return base + amplitude * Math.sin((t / period) * 2 * Math.PI) + (Math.random() - 0.5) * amplitude * 0.3;
 }
 
+/** Estimated speed at each 5 % of boost: full speed from 40 %, like the G15 5530. */
+const FAN_SPEEDS = Array.from({ length: 21 }, (_, i) => Math.min(5000, 2300 + 340 * i));
+
+function fanSpeed(fan: number, t: number): number {
+  const raw = manual?.fan_boost.find((f) => f.fan === fan)?.boost;
+  const speed = manual ? FAN_SPEEDS[Math.round((raw ?? 0) / 12.75)] : 5000;
+  return Math.round(wave(t, speed ?? 5000, 25, 40 + fan * 7));
+}
+
 function sample(ts: number): SampleDto {
   const t = ts / 1000;
   const values = [
@@ -44,8 +63,8 @@ function sample(ts: number): SampleDto {
     ["gpu.temp", wave(t, 52, 4, 400)],
     ["cpu.power", wave(t, 24, 10, 180)],
     ["gpu.power", wave(t, 11, 4, 300)],
-    ["fan.1.rpm", wave(t, 4300, 500, 260)],
-    ["fan.2.rpm", wave(t, 4100, 450, 320)],
+    ["fan.1.rpm", fanSpeed(1, t)],
+    ["fan.2.rpm", fanSpeed(2, t)],
   ].map(([key, value]) => ({ key: key as string, value: Math.round((value as number) * 10) / 10 }));
   values.push({ key: "fan.1.pct", value: Math.min(100, Math.round(((values[4]?.value ?? 0) / 4800) * 100)) });
   values.push({ key: "fan.2.pct", value: Math.min(100, Math.round(((values[5]?.value ?? 0) / 4800) * 100)) });
@@ -148,7 +167,7 @@ export const demo = {
       get_capabilities: () => capabilities,
       get_limits: () => limits,
       get_fan_estimates: () =>
-        [1, 2].map((fan) => ({ fan, rpm: Array.from({ length: 21 }, (_, i) => Math.min(5000, 2300 + 340 * i)) })),
+        [1, 2].map((fan) => ({ fan, rpm: FAN_SPEEDS })),
       list_profiles: () => ["quiet", "balanced", "performance"].map(builtin),
       apply_profile: () => {
         profile = String(args.name);

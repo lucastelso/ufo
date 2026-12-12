@@ -9,6 +9,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Light, dark or system theme**, chosen at the bottom of the sidebar.
+- **Estimated fan speed on the boost sliders:** the minimum, the maximum, the speed to expect and
+  how far it is from the current one. ufod measures it as you use the fans. On the G15 5530 the
+  fans reach full speed at about +40 %, and the slider says so.
+- D-Bus: `GetFanEstimates`.
+
+### Changed
+
+- New icon: a tilted saucer whose belly is a fan.
+- The sidebar stays in view while a page scrolls.
+
+### Fixed
+
+- Returning a single fan to Auto left it at full speed instead of following the firmware's curve.
+- White text on the main buttons had too little contrast.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added
