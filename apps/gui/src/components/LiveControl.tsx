@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
-import type { CapabilitiesDto, LimitsDto, ProfileSpecDto, SampleDto, StateDto } from "../bindings";
+import type { CapabilitiesDto, FanEstimateDto, FanInfoDto, LimitsDto, ProfileSpecDto, SampleDto, StateDto } from "../bindings";
 import { boostPercent, boostRaw, errorText, rpm, value, watts } from "../format";
 import { t } from "../i18n";
 import { Choice, Slider, Switch } from "./controls";
@@ -32,6 +32,9 @@ interface Draft {
 
 type Status = "applying" | "direct" | "experiment" | "released" | null;
 
+/** The daemon estimates fan speeds at every 5 % of boost. */
+const FAN_STEP = 5;
+
 const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const CLOCK_MIN_MHZ = 300;
 
@@ -62,6 +65,60 @@ function toSpec(draft: Draft): ProfileSpecDto {
   };
 }
 
+/** How much a fan would speed up or slow down, rounded because the estimate is. */
+function fanChange(now: number | null, expected: number | null): string {
+  if (now == null || expected == null) return "";
+  const change = Math.round((expected - now) / 50) * 50;
+  return change === 0 ? "" : ` → ${change > 0 ? "+" : "−"}${rpm(Math.abs(change))}`;
+}
+
+function FanSlider({ fan, speeds, now, boost, othersBoosted, contended, disabled, onCommit }: {
+  fan: FanInfoDto;
+  /** Estimated RPM at each step of boost. */
+  speeds: (number | null)[];
+  now: number | null;
+  boost: number;
+  othersBoosted: boolean;
+  contended: boolean;
+  disabled: boolean;
+  onCommit: (boost: number) => void;
+}) {
+  const slowest = speeds[0];
+  const fastest = speeds.at(-1);
+  const fullAt = fastest == null ? null : speeds.indexOf(fastest) * FAN_STEP;
+  // With every fan at Auto the firmware profile decides, so there is nothing to estimate.
+  const expected = (v: number) => (v > 0 || othersBoosted ? (speeds[Math.round(v / FAN_STEP)] ?? null) : null);
+  return (
+    <Slider
+      label={fan.label ?? `Fan ${fan.id}`}
+      min={0}
+      max={100}
+      step={FAN_STEP}
+      value={boost}
+      disabled={disabled}
+      display={(v) => {
+        const setting = v === 0 ? t("live.fan.auto") : t("live.fan.boost", { pct: v });
+        const speed = expected(v);
+        return speed == null ? setting : `${setting} · ≈ ${rpm(speed)}`;
+      }}
+      ends={
+        slowest != null && fastest != null
+          ? [t("live.fan.min", { value: rpm(slowest) }), t("live.fan.max", { value: rpm(fastest) })]
+          : undefined
+      }
+      note={(v) => (
+        <>
+          {t("live.now", { value: rpm(now) })}
+          {v !== boost && fanChange(now, expected(v))}
+          {fullAt != null && fullAt > 0 && v > fullAt && ` · ${t("live.fan.full", { pct: fullAt })}`}
+          {contended && <span className="warn"> · ⚠ {t("live.contended")}</span>}
+        </>
+      )}
+      onCommit={onCommit}
+    />
+  );
+}
+
 export function LiveControl({ state, capabilities, limits, latest, remember, onRemember, notify, onDiagnostics }: Props) {
   const seed = state?.experiment ? state.experiment.spec : (state?.active_profile?.spec ?? null);
   const seedKey = JSON.stringify(seed);
@@ -69,10 +126,16 @@ export function LiveControl({ state, capabilities, limits, latest, remember, onR
   const [status, setStatus] = useState<Status>(null);
   const [name, setName] = useState("");
   const applying = useRef(false);
+  const [estimates, setEstimates] = useState<FanEstimateDto[]>([]);
 
   // Follow changes made elsewhere (a profile, the CLI, the watchdog), but not mid-request.
   useEffect(() => {
     if (!applying.current) setDraft(fromSpec(seed));
+  }, [seedKey]);
+
+  // ufod refines the estimates as it watches the fans; an older daemon has none.
+  useEffect(() => {
+    api.getFanEstimates().then(setEstimates).catch(() => setEstimates([]));
   }, [seedKey]);
 
   useEffect(() => {
@@ -174,21 +237,15 @@ export function LiveControl({ state, capabilities, limits, latest, remember, onR
           </h3>
           {fans.length === 0 && <p className="muted">{t("live.unavailable")}</p>}
           {fans.map((fan) => (
-            <Slider
+            <FanSlider
               key={fan.id}
-              label={fan.label ?? `Fan ${fan.id}`}
-              min={0}
-              max={100}
-              step={5}
-              value={draft.fans[fan.id] ?? 0}
+              fan={fan}
+              speeds={estimates.find((e) => e.fan === fan.id)?.rpm ?? []}
+              now={value(latest, `fan.${fan.id}.rpm`)}
+              boost={draft.fans[fan.id] ?? 0}
+              othersBoosted={Object.entries(draft.fans).some(([id, pct]) => Number(id) !== fan.id && pct > 0)}
+              contended={contended.has(`fan_boost.${fan.id}`)}
               disabled={locked}
-              display={(v) => (v === 0 ? t("live.fan.auto") : t("live.fan.boost", { pct: v }))}
-              note={
-                <>
-                  {t("live.now", { value: rpm(value(latest, `fan.${fan.id}.rpm`)) })}
-                  {contended.has(`fan_boost.${fan.id}`) && <span className="warn"> · ⚠ {t("live.contended")}</span>}
-                </>
-              }
               onCommit={(v) => apply({ ...draft, fans: { ...draft.fans, [fan.id]: v } })}
             />
           ))}

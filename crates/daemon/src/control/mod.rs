@@ -14,16 +14,18 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ufo_core::boot::{self, BOOT_STABILIZATION, BootDecision, BootSentinel, decide_boot_restore};
 use ufo_core::capabilities::Capabilities;
 use ufo_core::dbus::{
-    ActiveProfileDto, ExperimentDto, LimitsDto, ProfileDto, ProfileSpecDto, WattRangeDto,
+    ActiveProfileDto, ExperimentDto, FanEstimateDto, LimitsDto, ProfileDto, ProfileSpecDto,
+    WattRangeDto,
 };
 use ufo_core::experiment::{
     Experiment, ExperimentId, PersistedExperiment, RecoveryAction, RollbackReason, recovery_action,
 };
+use ufo_core::fan_curve::FanLearner;
 use ufo_core::power::{CpuPowerLimits, PowerSource, power_matches};
 use ufo_core::profile::{FactoryEnvelope, Profile, ProfileName, ProfileSpec};
 use ufo_core::reconcile::{Knob, ReconcileConfig, ReconcileDecision, Reconciler};
 use ufo_core::safety::{SafetyPolicy, ValidationContext};
-use ufo_core::thermal::ThermalProfile;
+use ufo_core::thermal::{FanBoostSetting, ThermalProfile};
 use ufo_core::watchdog::{
     Sensor, ThermalReading, ThermalWatchdog, TripReason, WatchdogConfig, WatchdogTrip,
 };
@@ -43,6 +45,8 @@ pub struct ControlConfig {
     /// `/proc/sys/kernel/random/boot_id` of the running boot.
     pub boot_id: String,
     pub bios_version: Option<String>,
+    /// Machine model, which selects a reference fan curve.
+    pub model: Option<String>,
     pub files: StateFiles,
     /// Wait after a platform-profile change, which the EC may follow by reprogramming limits.
     pub settle: Duration,
@@ -97,6 +101,7 @@ pub(crate) struct Control {
     ceilings: FirmwareCeilings,
     baseline: Option<KnobSnapshot>,
     gmode_return: Option<ProfileName>,
+    fan_learner: FanLearner,
     rate: RateLimiter,
     reported_contended: BTreeSet<Knob>,
     /// End of the watchdog cooldown, for display; the watchdog itself enforces it.
@@ -115,6 +120,12 @@ impl Control {
         let settings = persist::read_json(&config.files.settings())
             .unwrap_or_else(|error| {
                 tracing::warn!("daemon settings ignored, using the defaults: {error:#}");
+                None
+            })
+            .unwrap_or_default();
+        let fan_measurements = persist::read_json(&config.files.fan_measurements())
+            .unwrap_or_else(|error| {
+                tracing::warn!("fan measurements ignored: {error:#}");
                 None
             })
             .unwrap_or_default();
@@ -142,6 +153,7 @@ impl Control {
             ceilings,
             baseline: None,
             gmode_return: None,
+            fan_learner: FanLearner::new(config.model.as_deref(), fan_measurements),
             rate: RateLimiter::default(),
             reported_contended: BTreeSet::new(),
             cooldown_until: None,
@@ -233,6 +245,12 @@ impl Control {
             .filter(|f| !next.fan_boost.iter().any(|n| n.fan == f.fan))
             .map(|f| f.fan)
             .collect();
+        let staying_custom = next.thermal_profile == Some(ThermalProfile::Custom);
+        // Back at the profile of the baseline, its boosts are right for every fan, including the
+        // ones a previous request already released.
+        let back_to_baseline = old.thermal_profile == Some(ThermalProfile::Custom)
+            && !staying_custom
+            && next.thermal_profile.or(baseline.thermal_profile) == baseline.thermal_profile;
         let cleanup = KnobSnapshot {
             thermal_profile: baseline
                 .thermal_profile
@@ -246,8 +264,17 @@ impl Control {
             fan_boost: baseline
                 .fan_boost
                 .iter()
-                .filter(|f| changed_fans.contains(&f.fan))
-                .copied()
+                .filter(|f| back_to_baseline || changed_fans.contains(&f.fan))
+                .map(|f| FanBoostSetting {
+                    fan: f.fan,
+                    // The baseline boost belongs to the firmware profile of the boot (100, full
+                    // speed, in G-Mode). Staying in `custom`, no boost is the automatic curve.
+                    boost: if staying_custom {
+                        self.policy.fans.custom_min_boost
+                    } else {
+                        f.boost
+                    },
+                })
                 .collect(),
             gpu_power_limit: baseline
                 .gpu_power_limit

@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use ts_rs::{Config, TS};
 use ufo_core::dbus::{
     ActiveProfileDto, AgentDto, CapabilitiesDto, ClockRangeDto, CpuLimitsDto,
-    CpuPowerCapabilitiesDto, EventDto, ExperimentDto, FanBoostDto, FanInfoDto, GpuCapabilitiesDto,
-    GpuStateDto, LimitsDto, MetricDto, MetricValueDto, PointDto, ProfileDto, ProfileSpecDto,
-    RaplLimitsDto, SampleDto, SeriesDto, StateDto, WatchdogDto, WattRangeDto,
+    CpuPowerCapabilitiesDto, EventDto, ExperimentDto, FanBoostDto, FanEstimateDto, FanInfoDto,
+    GpuCapabilitiesDto, GpuStateDto, LimitsDto, MetricDto, MetricValueDto, PointDto, ProfileDto,
+    ProfileSpecDto, RaplLimitsDto, SampleDto, SeriesDto, StateDto, WatchdogDto, WattRangeDto,
 };
 use ufo_gui::bridge::{
     DaemonStatus, ExperimentEndedPayload, ManualOutcome, OverridePayload, UiError, WatchdogPayload,
@@ -31,6 +31,7 @@ fn generate() -> String {
         WatchdogDto::decl(&cfg),
         StateDto::decl(&cfg),
         FanInfoDto::decl(&cfg),
+        FanEstimateDto::decl(&cfg),
         CpuPowerCapabilitiesDto::decl(&cfg),
         GpuCapabilitiesDto::decl(&cfg),
         CapabilitiesDto::decl(&cfg),

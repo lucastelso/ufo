@@ -147,6 +147,8 @@ export const demo = {
       get_state: state,
       get_capabilities: () => capabilities,
       get_limits: () => limits,
+      get_fan_estimates: () =>
+        [1, 2].map((fan) => ({ fan, rpm: Array.from({ length: 21 }, (_, i) => Math.min(5000, 2300 + 340 * i)) })),
       list_profiles: () => ["quiet", "balanced", "performance"].map(builtin),
       apply_profile: () => {
         profile = String(args.name);

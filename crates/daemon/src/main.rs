@@ -99,6 +99,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
         report.gpu_control.clone().unwrap_or_else(none),
     );
     let bios_version = discovery.report.bios_version.clone();
+    let model = discovery.report.machine.clone();
     let hardware = HardwareHandle::spawn(discovery.hardware)?;
     let telemetry = Telemetry::new(open_store(&args.state_dir)?);
 
@@ -129,6 +130,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
         policy: policy.policy,
         boot_id: read_boot_id(Path::new(BOOT_ID))?,
         bios_version: bios_version.clone(),
+        model,
         files: StateFiles::new(&args.state_dir),
         settle: PROFILE_SETTLE,
         startup_hold: STARTUP_HOLD,

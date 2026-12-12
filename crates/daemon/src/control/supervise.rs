@@ -124,6 +124,23 @@ fn sensor_name(sensor: Sensor) -> &'static str {
     }
 }
 
+fn learn_fans(ctl: &mut Control, snapshot: &HardwareSnapshot, now: Instant) {
+    if snapshot.thermal_profile != Some(ThermalProfile::Custom) {
+        ctl.fan_learner.leave_custom();
+        return;
+    }
+    for fan in &snapshot.fans {
+        if let (Some(boost), Some(rpm)) = (fan.boost, fan.rpm) {
+            ctl.fan_learner.observe(fan.id, boost, rpm, now);
+        }
+    }
+    if let Some(measurements) = ctl.fan_learner.take_unsaved()
+        && let Err(error) = persist::write_json(&ctl.files.fan_measurements(), &measurements)
+    {
+        tracing::warn!("fan measurements not saved: {error:#}");
+    }
+}
+
 impl Inner {
     async fn handle_trip(&self, ctl: &mut Control, trip: WatchdogTrip) {
         let (temperature, detail) = match trip.reason {
@@ -301,6 +318,7 @@ impl Inner {
         {
             ctl.learn_ceiling(observed);
         }
+        learn_fans(&mut ctl, snapshot, now);
         let expired = ctl
             .experiment
             .as_mut()

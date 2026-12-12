@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use ufo_core::dbus::{
-    CapabilitiesDto, EventDto, LimitsDto, MetricDto, MetricValueDto, ProfileDto, ProfileSpecDto,
-    SampleDto, SeriesDto, StateDto,
+    CapabilitiesDto, EventDto, FanEstimateDto, LimitsDto, MetricDto, MetricValueDto, ProfileDto,
+    ProfileSpecDto, SampleDto, SeriesDto, StateDto,
 };
 use ufo_core::profile::ProfileSpec;
 use ufo_telemetry::{Granularity, MetricKey, TelemetryError, Timestamp};
@@ -83,6 +83,11 @@ impl ManagerIface {
     /// Ranges a request must fit: hardware ∩ safety policy ∩ learned firmware ceiling.
     async fn get_limits(&self) -> Result<(LimitsDto,), UfoError> {
         Ok((self.inner.limits().await?,))
+    }
+
+    /// Speed each fan is expected to reach at every 5 % of boost, from 0 to 100 %.
+    async fn get_fan_estimates(&self) -> Result<Vec<FanEstimateDto>, UfoError> {
+        self.inner.fan_estimates().await
     }
 
     /// Applies a built-in or confirmed profile.

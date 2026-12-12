@@ -844,3 +844,41 @@ async fn remembering_needs_authorization() {
     );
     assert!(!manager.get_remember_mode().await.unwrap());
 }
+
+#[tokio::test]
+async fn a_fan_back_at_auto_follows_the_curve_instead_of_the_g_mode_boost() {
+    let (h, _state) = fresh(Options::default()).await;
+    let manager = h.manager().await;
+    manager.set_manual(&live_fans(128), 0).await.unwrap();
+    let only_the_first = ProfileSpecDto {
+        fan_boost: vec![FanBoostDto { fan: 1, boost: 128 }],
+        ..live_fans(128)
+    };
+    manager.set_manual(&only_the_first, 0).await.unwrap();
+    assert_eq!(fan_boost(&h.mock), vec![128, 0]);
+    manager
+        .set_manual(&ProfileSpecDto::default(), 0)
+        .await
+        .unwrap();
+    assert_eq!(thermal(&h.mock), ThermalProfile::Performance);
+    assert_eq!(
+        fan_boost(&h.mock),
+        vec![100, 100],
+        "G-Mode gets its boost back on every fan"
+    );
+}
+
+#[tokio::test]
+async fn fan_estimates_cover_the_whole_slider() {
+    let (h, _state) = fresh(Options::default()).await;
+    let estimates = h.manager().await.get_fan_estimates().await.unwrap();
+    assert_eq!(
+        estimates.iter().map(|e| e.fan).collect::<Vec<_>>(),
+        vec![1, 2]
+    );
+    for estimate in estimates {
+        assert_eq!(estimate.rpm.len(), 21);
+        assert_eq!(estimate.rpm[0], Some(2300));
+        assert_eq!(estimate.rpm[20], Some(5000));
+    }
+}

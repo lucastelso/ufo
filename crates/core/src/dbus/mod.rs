@@ -153,6 +153,15 @@ pub struct FanInfoDto {
     pub boost_writable: bool,
 }
 
+/// Speed a fan is expected to reach, in the `custom` profile.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FanEstimateDto {
+    pub fan: u8,
+    /// RPM at each 5 % of boost, from 0 to 100 %; `None` where nothing has been measured.
+    pub rpm: Vec<Option<u32>>,
+}
+
 impl From<&FanInfo> for FanInfoDto {
     fn from(fan: &FanInfo) -> Self {
         Self {
