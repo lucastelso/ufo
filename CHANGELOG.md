@@ -9,6 +9,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
 ### Added
 
 - **Remember my mode after a restart**, a switch in the app and `ufoctl remember on|off`, off by
@@ -136,5 +138,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `tuned-ppd` instead) were reported as `inactive`; ufod, `ufoctl doctor` and the GUI now report
   them as not installed. `AgentDto` gained an `installed` field.
 
-[Unreleased]: https://github.com/lucastelso/ufo/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/lucastelso/ufo/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/lucastelso/ufo/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/lucastelso/ufo/releases/tag/v0.1.0

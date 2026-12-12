@@ -9,6 +9,8 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
 ### Adicionado
 
 - **Lembrar meu modo ao reiniciar**, uma chave no aplicativo e `ufoctl remember on|off`,
@@ -139,5 +141,6 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   lugar) apareciam como `inactive`; o ufod, o `ufoctl doctor` e a interface agora os mostram como
   não instalados. O `AgentDto` ganhou o campo `installed`.
 
-[Unreleased]: https://github.com/lucastelso/ufo/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/lucastelso/ufo/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/lucastelso/ufo/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/lucastelso/ufo/releases/tag/v0.1.0
