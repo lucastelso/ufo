@@ -1,5 +1,7 @@
 //! Startup: watchdog sensors, crash recovery of experiments, the firmware baseline of the
-//! boot and boot restore (ADR-010, ADR-011).
+//! boot and boot restore (ADR-010, ADR-011, ADR-016).
+
+use std::path::PathBuf;
 
 use super::*;
 
@@ -117,69 +119,119 @@ impl Inner {
                 return;
             }
         };
-        let last = persist::read_json::<LastProfile>(&ctl.files.last_profile())
-            .ok()
-            .flatten()
-            .and_then(|last| ctl.profiles.get(&last.profile, &caps))
-            .map(|(profile, _)| profile);
+        let mode = persist::read_json::<LastMode>(&ctl.files.last_mode()).unwrap_or_else(|error| {
+            tracing::warn!("last mode ignored: {error:#}");
+            None
+        });
+        let profile = match &mode {
+            Some(LastMode::Profile { profile }) => {
+                ctl.profiles.get(profile, &caps).map(|(profile, _)| profile)
+            }
+            _ => None,
+        };
+        let last = match &mode {
+            Some(LastMode::Profile { .. }) => profile.as_ref().map(boot::LastMode::Profile),
+            Some(LastMode::Manual { .. }) => Some(boot::LastMode::Manual),
+            None => None,
+        };
         let sentinel_path = ctl.files.boot_sentinel();
         let sentinel = persist::read_json::<BootSentinel>(&sentinel_path)
             .ok()
             .flatten();
         let observe_only = self.ensure_control_allowed().is_err();
-        match decide_boot_restore(last.as_ref(), sentinel.as_ref(), &ctl.boot_id, observe_only) {
-            BootDecision::Restore(name) => {
-                let sentinel = BootSentinel {
-                    boot_id: ctl.boot_id.clone(),
-                    profile: name.clone(),
-                };
-                if let Err(error) = persist::write_json(&sentinel_path, &sentinel) {
-                    tracing::warn!("boot sentinel not written, skipping restore: {error:#}");
-                    return;
-                }
-                let result = self.apply_profile_locked(ctl, &name).await;
-                let detail = match &result {
-                    Ok(()) => format!("restored {name}"),
-                    Err(error) => format!("{name} not restored: {error}"),
-                };
-                self.record_event(EventKind::BootRestore, detail).await;
-                if result.is_err() {
-                    let _ = persist::remove(&sentinel_path);
-                    return;
-                }
-                let boot_id = ctl.boot_id.clone();
-                tokio::spawn(async move {
-                    tokio::time::sleep(BOOT_STABILIZATION).await;
-                    let current = persist::read_json::<BootSentinel>(&sentinel_path)
-                        .ok()
-                        .flatten();
-                    if current.is_some_and(|s| s.boot_id == boot_id) {
-                        let _ = persist::remove(&sentinel_path);
-                        tracing::info!("boot restore considered stable");
-                    }
-                });
+        let decision = decide_boot_restore(
+            last,
+            ctl.settings.remember_mode,
+            sentinel.as_ref(),
+            &ctl.boot_id,
+            observe_only,
+        );
+        match decision {
+            BootDecision::Restore => {
+                let Some(mode) = mode else { return };
+                self.restore_mode(ctl, mode, sentinel_path, &caps).await;
             }
             BootDecision::SkipPreviousBootFailed(name) => {
                 let _ = persist::remove(&sentinel_path);
-                // Without this, the next boot would try the same profile again.
-                ctl.remember_last_profile(None);
+                // Without this, the next boot would try the same mode again.
+                ctl.store_last_mode();
                 self.record_event(
                     EventKind::BootRestore,
                     format!(
-                        "{name} not restored: the previous boot ended within {}s of restoring it",
+                        "{} not restored: the previous boot ended within {}s of restoring it",
+                        mode_label(name.as_ref()),
                         BOOT_STABILIZATION.as_secs()
                     ),
                 )
                 .await;
             }
-            BootDecision::SkipNotBootValidated(name) => {
-                self.record_event(
-                    EventKind::BootRestore,
-                    format!("{name} not restored: it is not validated for boot"),
-                )
-                .await;
+            BootDecision::SkipNotAllowed => {
+                let detail = match &mode {
+                    Some(LastMode::Profile { profile }) => {
+                        format!("{profile} not restored: it is not validated for boot")
+                    }
+                    _ => "manual settings not restored: \"remember my mode\" is off".to_owned(),
+                };
+                self.record_event(EventKind::BootRestore, detail).await;
             }
-            BootDecision::SkipNoProfile | BootDecision::SkipObserveOnly => {}
+            BootDecision::SkipNoMode | BootDecision::SkipObserveOnly => {}
         }
     }
+
+    async fn restore_mode(
+        &self,
+        ctl: &mut Control,
+        mode: LastMode,
+        sentinel_path: PathBuf,
+        caps: &Capabilities,
+    ) {
+        let name = match &mode {
+            LastMode::Profile { profile } => Some(profile.clone()),
+            LastMode::Manual { .. } => None,
+        };
+        let label = mode_label(name.as_ref());
+        let sentinel = BootSentinel {
+            boot_id: ctl.boot_id.clone(),
+            profile: name,
+        };
+        if let Err(error) = persist::write_json(&sentinel_path, &sentinel) {
+            tracing::warn!("boot sentinel not written, skipping restore: {error:#}");
+            return;
+        }
+        let result = match mode {
+            LastMode::Profile { profile } => self.apply_profile_locked(ctl, &profile).await,
+            LastMode::Manual { manual } => match ctl.validate(&manual, caps) {
+                Ok(spec) => self.apply_manual_locked(ctl, spec).await,
+                Err(error) => Err(error),
+            },
+        };
+        let detail = match &result {
+            Ok(()) => format!("restored {label}"),
+            Err(error) => format!("{label} not restored: {error}"),
+        };
+        self.record_event(EventKind::BootRestore, detail).await;
+        if result.is_err() {
+            let _ = persist::remove(&sentinel_path);
+            return;
+        }
+        // Applying reset the reconciler, so the hold starts only now.
+        ctl.restored = true;
+        let until = Instant::now() + ctl.startup_hold;
+        ctl.reconciler.hold_profile_until(until);
+        let boot_id = ctl.boot_id.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(BOOT_STABILIZATION).await;
+            let current = persist::read_json::<BootSentinel>(&sentinel_path)
+                .ok()
+                .flatten();
+            if current.is_some_and(|s| s.boot_id == boot_id) {
+                let _ = persist::remove(&sentinel_path);
+                tracing::info!("boot restore considered stable");
+            }
+        });
+    }
+}
+
+fn mode_label(profile: Option<&ProfileName>) -> String {
+    profile.map_or_else(|| "manual settings".to_owned(), ToString::to_string)
 }

@@ -62,6 +62,7 @@ async fn setup(agents: Vec<AgentStatus>) -> Setup {
             bios_version: Some("1.36.0".to_owned()),
             files: StateFiles::new(state.path()),
             settle: Duration::ZERO,
+            startup_hold: Duration::ZERO,
         },
     };
     let daemon = Daemon::start(server.unwrap(), services, DaemonConfig::default())
@@ -151,6 +152,19 @@ async fn refusals_name_the_reason() {
         format::error(&error),
         "ObserveOnly: awccd.service is active (see `ufoctl doctor`)"
     );
+}
+
+#[tokio::test]
+async fn remember_shows_and_changes_the_switch() {
+    let setup = setup(Vec::new()).await;
+    assert!(output(&setup, &["remember"]).await.starts_with("off"));
+    output(&setup, &["remember", "on"]).await;
+    assert!(output(&setup, &["remember"]).await.starts_with("on"));
+    let json: serde_json::Value =
+        serde_json::from_str(&output(&setup, &["--json", "remember"]).await).unwrap();
+    assert_eq!(json["remember_mode"], true);
+    output(&setup, &["remember", "off"]).await;
+    assert!(output(&setup, &["remember"]).await.starts_with("off"));
 }
 
 #[tokio::test]

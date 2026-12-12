@@ -1,13 +1,14 @@
 [Desktop Entry]
 Type=Application
 Name=ufo
-GenericName=Thermal and power control
-GenericName[pt_BR]=Controle térmico e de potência
-Comment=Monitor temperatures, power and fans; switch thermal profiles and try power limits safely
-Comment[pt_BR]=Acompanhe temperaturas, potência e ventoinhas; troque perfis térmicos e teste limites de potência com segurança
+GenericName=Dell G-Series thermal control
+GenericName[pt_BR]=Controle térmico para Dell G-Series
+Comment=Fan, power and temperature control for Dell G-Series and Alienware laptops
+Comment[pt_BR]=Controle de ventoinhas, potência e temperatura para notebooks Dell G-Series e Alienware
 Exec=ufo-gui
 Icon=io.github.lucastelso.ufo
 Terminal=false
 Categories=Settings;HardwareSettings;
-Keywords=thermal;fan;power;temperature;cpu;gpu;alienware;dell;
+Keywords=thermal;fan;power;temperature;cpu;gpu;alienware;dell;g-series;g15;g16;awcc;
+Keywords[pt_BR]=térmico;ventoinha;potência;temperatura;cpu;gpu;alienware;dell;g-series;g15;g16;awcc;
 StartupWMClass=ufo-gui

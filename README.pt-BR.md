@@ -38,8 +38,10 @@
   Turbo Boost. Mais ventoinha ou menos watts só esfriam a máquina, então essas mudanças valem
   no instante em que você solta o slider.
 - **Perfis.** Os modos do próprio firmware (silencioso, equilibrado, desempenho…) e as suas
-  combinações. Um perfil seu é testado com contagem regressiva antes de poder ser aplicado, e
-  só os que você marcar voltam no boot.
+  combinações. Um perfil seu é testado com contagem regressiva antes de poder ser aplicado.
+- **Lembra do seu modo.** Ligue **Lembrar meu modo ao reiniciar** e o último perfil ou ajuste
+  manual que você manteve volta junto com o computador, mesmo quando o ambiente gráfico aplica o
+  próprio modo de energia no login.
 - **Proteções.** Cada pedido é conferido contra o hardware, os valores do próprio firmware e a
   política do administrador (`/etc/ufo/safety.toml`). Mudanças além dos valores de fábrica se
   desfazem sozinhas se você não as mantiver, e um watchdog térmico descarta ajustes
@@ -101,8 +103,9 @@ flowchart LR
   `ufod` via D-Bus; o polkit decide quem pode mudar o quê.
 - **Sem shell, sem programas auxiliares.** O ufo lê e escreve direto nas interfaces do kernel e
   fala com o driver NVIDIA pela biblioteca dele; nunca roda `acpi_call`, `nvidia-smi` ou `sh -c`.
-- **Nada experimental no boot.** Só perfis que você validou são restaurados quando o computador
-  liga, e nunca depois de um boot que não terminou.
+- **Nada experimental no boot.** Seus ajustes só voltam quando o computador liga se você pedir, e
+  nunca depois de um boot que não terminou. Rascunhos, ajustes não confirmados e modos que
+  superaqueceram ficam de fora.
 
 O projeto, as decisões e o contrato D-Bus estão em
 [docs/ARCHITECTURE.pt-BR.md](docs/ARCHITECTURE.pt-BR.md).
@@ -123,6 +126,7 @@ ufoctl experiment start --pl1 35 --pl2 45 --timeout 60   # volta atrás se você
 ufoctl profile save frio --pl1 35 --pl2 45
 ufoctl profile try frio              # confirmar marca o perfil como confirmado
 ufoctl profile boot-validate frio    # restaurar no boot
+ufoctl remember on                   # ou: sempre trazer de volta o último modo
 ufoctl telemetry tail
 ufoctl telemetry query cpu.temp gpu.temp --since 6h --granularity 15m
 ufoctl events --since 2h

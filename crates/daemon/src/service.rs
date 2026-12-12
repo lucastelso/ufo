@@ -293,6 +293,11 @@ impl Daemon {
         self.inner.publish_state().await;
     }
 
+    /// A desktop session started; see [`Inner::on_user_session`].
+    pub async fn on_user_session(&self) {
+        self.inner.on_user_session().await;
+    }
+
     /// logind `PrepareForSleep`: experiments are rolled back before suspending, and the
     /// active settings are re-applied after resuming.
     pub async fn on_prepare_for_sleep(&self, start: bool) {

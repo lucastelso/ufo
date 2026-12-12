@@ -74,7 +74,7 @@ Adotar Arquitetura Hexagonal / DDD leve em um **Cargo Workspace**:
 4. **Liberdade com Guardrails (Modo Experimento e Watchdog):**
    - **Dead-man's switch:** Alterações experimentais suportam timer de rollback automático (padrão 30s) caso o usuário não confirme a estabilidade.
    - **Watchdog térmico:** Se um perfil customizado causar temperatura sustentada acima dos limiares críticos configuráveis (ex: CPU >= 95°C ou GPU >= 86°C por 10s), o daemon aborta o experimento, reverte para `balanced` e registra o evento no log/telemetria.
-   - **Segurança de boot:** Perfis experimentais NUNCA são aplicados automaticamente na inicialização do sistema; apenas perfis marcados explicitamente como "Validados para Boot" podem ser restaurados pelo daemon no startup.
+   - **Segurança de boot:** Perfis experimentais NUNCA são aplicados automaticamente na inicialização do sistema; apenas perfis marcados explicitamente como "Validados para Boot" podem ser restaurados pelo daemon no startup. A chave "Lembrar meu modo ao reiniciar", desligada por padrão e ligada pelo próprio usuário, equivale a essa marcação explícita para perfis confirmados e ajustes manuais mantidos (ADR-016); rascunhos e experimentos não confirmados continuam fora.
 5. **Hardening do `systemd`:**
    - A unit do daemon deve aplicar sandboxing máximo compatível com acesso a `sysfs`, D-Bus e `/dev/nvidia*` (`ProtectHome=yes`, `PrivateTmp=yes`, `NoNewPrivileges=yes`, `ProtectSystem=strict` com `ReadWritePaths` mínimos).
 

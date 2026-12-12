@@ -80,6 +80,7 @@ struct KnobState {
 pub struct Reconciler {
     config: ReconcileConfig,
     knobs: BTreeMap<Knob, KnobState>,
+    hold_until: Option<Instant>,
 }
 
 impl Reconciler {
@@ -87,13 +88,21 @@ impl Reconciler {
         Self {
             config,
             knobs: BTreeMap::new(),
+            hold_until: None,
         }
+    }
+
+    /// Until then, platform profile changes are re-applied even with the `follow` policy: at
+    /// startup and login they come from services applying defaults, not from the user.
+    pub fn hold_profile_until(&mut self, until: Instant) {
+        self.hold_until = Some(until);
     }
 
     /// Called when the observed value of `knob` differs from the desired one.
     pub fn on_drift(&mut self, knob: Knob, now: Instant) -> ReconcileDecision {
         if knob == Knob::ThermalProfile
             && self.config.platform_profile == ProfileDriftPolicy::Follow
+            && self.hold_until.is_none_or(|until| now >= until)
         {
             return ReconcileDecision::Follow;
         }
@@ -144,9 +153,10 @@ impl Reconciler {
             .collect()
     }
 
-    /// Forgets all history, for example when the user applies a profile again.
+    /// Forgets all history and any hold, for example when the user applies a profile again.
     pub fn reset(&mut self) {
         self.knobs.clear();
+        self.hold_until = None;
     }
 }
 
@@ -300,6 +310,28 @@ mod tests {
         assert_eq!(
             r.on_drift(Knob::Turbo, at(t0, 16)),
             ReconcileDecision::Wait { until: at(t0, 27) }
+        );
+    }
+
+    #[test]
+    fn a_held_profile_is_reapplied_and_followed_again_afterwards() {
+        let mut r = reconciler(ProfileDriftPolicy::Follow);
+        let t0 = Instant::now();
+        r.hold_profile_until(at(t0, 60));
+        assert_eq!(
+            r.on_drift(Knob::ThermalProfile, at(t0, 1)),
+            ReconcileDecision::Reapply
+        );
+        assert_eq!(
+            r.on_drift(Knob::ThermalProfile, at(t0, 60)),
+            ReconcileDecision::Follow
+        );
+        r.hold_profile_until(at(t0, 120));
+        r.reset();
+        assert_eq!(
+            r.on_drift(Knob::ThermalProfile, at(t0, 61)),
+            ReconcileDecision::Follow,
+            "a new choice by the user ends the hold"
         );
     }
 }

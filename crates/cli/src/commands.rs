@@ -10,7 +10,7 @@ use tokio::sync::oneshot;
 use ufo_core::dbus::{MetricValueDto, ProfileSpecDto, SampleDto};
 use zbus::Connection;
 
-use crate::args::{Command, ExperimentAction, GmodeAction, ProfileAction, TelemetryAction};
+use crate::args::{Command, ExperimentAction, GmodeAction, ProfileAction, TelemetryAction, Toggle};
 use crate::format;
 use crate::proxy::{ExperimentEndedStream, ManagerProxy, TelemetryProxy};
 use crate::spec::merge_manual;
@@ -101,6 +101,30 @@ pub async fn execute(
                 write!(out, "{}", format::events(&events))?;
             }
             Ok(true)
+        }
+        Command::Remember { value: None } => {
+            let remember = manager.get_remember_mode().await?;
+            if json {
+                print_json(out, &json!({ "remember_mode": remember }))?;
+            } else if remember {
+                writeln!(out, "on: your last mode comes back after a restart")?;
+            } else {
+                writeln!(
+                    out,
+                    "off: only firmware and boot-validated profiles come back after a restart"
+                )?;
+            }
+            Ok(true)
+        }
+        Command::Remember { value: Some(value) } => {
+            let on = *value == Toggle::On;
+            manager.set_remember_mode(on).await?;
+            let message = if on {
+                "your last mode will come back after a restart"
+            } else {
+                "your last mode will not come back after a restart"
+            };
+            done(out, json, message)
         }
         Command::RestoreDefaults => {
             manager.restore_firmware_defaults().await?;

@@ -38,8 +38,10 @@
   fewer watts can only cool the machine down, so those changes apply the moment you release
   the slider.
 - **Profiles.** The firmware's own modes (quiet, balanced, performance…) plus your own
-  combinations. A profile of yours is tried with a countdown before it can be applied, and
-  only the ones you mark are restored at boot.
+  combinations. A profile of yours is tried with a countdown before it can be applied.
+- **Remembers your mode.** Turn on **Remember my mode after a restart** and the last profile or
+  manual settings you kept come back with the computer, even when the desktop applies its own
+  power mode at login.
 - **Guardrails.** Every request is checked against the hardware, the firmware's own values and
   an administrator's policy (`/etc/ufo/safety.toml`). Changes beyond the factory values roll
   back by themselves unless you keep them, and a thermal watchdog drops custom settings if
@@ -100,8 +102,9 @@ flowchart LR
   `ufod` over D-Bus; polkit decides who may change what.
 - **No shell, no helper programs.** ufo reads and writes kernel interfaces directly and talks
   to the NVIDIA driver through its library; it never runs `acpi_call`, `nvidia-smi` or `sh -c`.
-- **Nothing experimental at boot.** Only profiles you validated are restored when the computer
-  starts, and never after a boot that did not finish.
+- **Nothing experimental at boot.** Your settings come back when the computer starts only if you
+  ask for it, and never after a boot that did not finish. Drafts, settings you did not confirm
+  and modes that overheated stay out.
 
 The design, its decisions and the D-Bus contract are in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -122,6 +125,7 @@ ufoctl experiment start --pl1 35 --pl2 45 --timeout 60   # rolls back unless you
 ufoctl profile save chill --pl1 35 --pl2 45
 ufoctl profile try chill             # confirming it marks the profile confirmed
 ufoctl profile boot-validate chill   # restore it at boot
+ufoctl remember on                   # or: always bring the last mode back
 ufoctl telemetry tail
 ufoctl telemetry query cpu.temp gpu.temp --since 6h --granularity 15m
 ufoctl events --since 2h

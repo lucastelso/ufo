@@ -107,6 +107,11 @@ const en = {
   "live.now": "now {value}",
   "live.unavailable": "not available on this machine",
 
+  // Remember my mode
+  "remember.label": "Remember my mode after a restart",
+  "remember.on": "Your last mode will come back after a restart",
+  "remember.off": "After a restart, only firmware profiles and the ones you mark come back",
+
   // Experiment banner
   "experiment.title": "Trying new settings{profile}.",
   "experiment.body": "They roll back automatically unless you keep them; the thermal watchdog is armed.",
@@ -118,6 +123,7 @@ const en = {
   "profiles.title": "Profiles",
   "profiles.subtitle": "Firmware profiles apply directly. Your own profiles go through three steps:",
   "profiles.flow": "Save (draft) → Try for {seconds} s and keep (confirmed) → Restore at boot (optional)",
+  "profiles.flow.remember": "Save (draft) → Try for {seconds} s and keep (confirmed). Your last mode comes back after a restart.",
   "profiles.empty": "You have no profiles of your own yet. Use “Save as profile” in Live control or the form below.",
   "profiles.name": "Name",
   "profiles.status": "Status",
@@ -253,7 +259,8 @@ const en = {
   "help.gpu_clock": "GPU clock cap: highest clock the NVIDIA GPU may use. A lower cap reduces power and heat in a predictable way.",
   "help.experiment": "Trying settings: they are applied with a countdown. If you do not press Keep in time — or the system freezes — ufod puts the previous values back.",
   "help.watchdog": "Thermal watchdog: if the CPU or GPU stays at its limit for several seconds with your own settings, ufod drops them and goes back to balanced.",
-  "help.boot": "Restore at boot: only profiles you mark are put back when the computer starts, and never after a boot that did not finish.",
+  "help.boot": "Restore at boot: the profiles you mark are put back when the computer starts if they were your last mode, and never after a boot that did not finish.",
+  "help.remember": "Remember my mode: when the computer starts, ufod puts back the last profile or manual settings you kept. Drafts, settings you did not confirm, and modes that overheated or hung the computer never come back. Changes made with the desktop's power slider are respected but not remembered.",
   "help.status": "Draft: saved but never tried. Confirmed: you tried it and kept it, so it can be applied directly. Restored at boot: also applied when the computer starts.",
   "help.observe": "Observe-only: ufod reads sensors but changes nothing, because something unsafe is going on (for example AWCC is running). Diagnostics says what.",
   "help.factory": "Factory values: what the firmware itself programs. ufo never goes above them unless an administrator allows it in /etc/ufo/safety.toml.",
@@ -361,6 +368,10 @@ const ptBR: Record<Key, string> = {
   "live.now": "agora {value}",
   "live.unavailable": "não disponível nesta máquina",
 
+  "remember.label": "Lembrar meu modo ao reiniciar",
+  "remember.on": "Seu último modo vai voltar quando o computador reiniciar",
+  "remember.off": "Ao reiniciar, só voltam os perfis do firmware e os que você marcar",
+
   "experiment.title": "Testando novos ajustes{profile}.",
   "experiment.body": "Eles são desfeitos sozinhos se você não mantiver; o watchdog térmico está armado.",
   "experiment.keep": "Manter",
@@ -370,6 +381,7 @@ const ptBR: Record<Key, string> = {
   "profiles.title": "Perfis",
   "profiles.subtitle": "Perfis do firmware são aplicados direto. Os seus passam por três etapas:",
   "profiles.flow": "Salvar (rascunho) → Testar por {seconds} s e manter (confirmado) → Restaurar no boot (opcional)",
+  "profiles.flow.remember": "Salvar (rascunho) → Testar por {seconds} s e manter (confirmado). Seu último modo volta ao reiniciar.",
   "profiles.empty": "Você ainda não tem perfis próprios. Use “Salvar como perfil” no Controle ao vivo ou o formulário abaixo.",
   "profiles.name": "Nome",
   "profiles.status": "Situação",
@@ -499,7 +511,8 @@ const ptBR: Record<Key, string> = {
   "help.gpu_clock": "Limite de clock da GPU: o clock mais alto que a GPU NVIDIA pode usar. Um limite menor reduz potência e calor de forma previsível.",
   "help.experiment": "Testando ajustes: eles são aplicados com uma contagem regressiva. Se você não clicar em Manter a tempo — ou se o sistema travar — o ufod devolve os valores anteriores.",
   "help.watchdog": "Watchdog térmico: se a CPU ou a GPU ficar no limite por alguns segundos com ajustes seus, o ufod os descarta e volta ao equilibrado.",
-  "help.boot": "Restaurar no boot: só os perfis que você marcar voltam quando o computador liga, e nunca depois de um boot que não terminou.",
+  "help.boot": "Restaurar no boot: os perfis que você marcar voltam quando o computador liga, se eram o seu último modo, e nunca depois de um boot que não terminou.",
+  "help.remember": "Lembrar meu modo: quando o computador liga, o ufod devolve o último perfil ou ajuste manual que você manteve. Rascunhos, ajustes não confirmados e modos que superaqueceram ou travaram o computador nunca voltam. Mudanças feitas no controle de energia do KDE ou GNOME são respeitadas, mas não memorizadas.",
   "help.status": "Rascunho: salvo, mas nunca testado. Confirmado: você testou e manteve, então pode ser aplicado direto. Restaurado no boot: também é aplicado quando o computador liga.",
   "help.observe": "Só observação: o ufod lê os sensores mas não muda nada, porque há algo inseguro acontecendo (por exemplo, o AWCC rodando). O Diagnóstico diz o quê.",
   "help.factory": "Valores de fábrica: o que o próprio firmware programa. O ufo nunca passa deles, a menos que um administrador permita em /etc/ufo/safety.toml.",

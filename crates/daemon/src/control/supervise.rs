@@ -170,8 +170,8 @@ impl Inner {
         ctl.cooldown_until =
             Some(Instant::now() + Duration::from_secs(u64::from(ctl.policy.watchdog.cooldown_s)));
         ctl.active = None;
-        // A profile that overheated must not come back on the next boot.
-        ctl.remember_last_profile(None);
+        // A mode that overheated must not come back on the next boot.
+        ctl.store_last_mode();
         ctl.reconciler.reset();
         ctl.sync_watchdog();
         self.update_view(ctl);
@@ -246,6 +246,7 @@ impl Inner {
                             running.spec.thermal_profile = Some(observed);
                         } else if let Some(active) = ctl.active.as_mut() {
                             active.spec.thermal_profile = Some(observed);
+                            ctl.restored = false;
                         }
                     }
                 }
@@ -350,11 +351,31 @@ impl Inner {
         self.update_view(&ctl);
     }
 
+    /// The desktop applies its own power profile at login; a mode restored at boot is held
+    /// against that, like against the services that start along with ufod.
+    pub(crate) async fn on_user_session(&self) {
+        let mut ctl = self.control.lock().await;
+        if ctl.restored {
+            let until = Instant::now() + ctl.startup_hold;
+            ctl.reconciler.hold_profile_until(until);
+            tracing::info!("desktop session started; holding the restored mode");
+        }
+    }
+
     pub(crate) async fn shutdown_control(&self) {
         let mut ctl = self.control.lock().await;
         if ctl.experiment.is_some() {
             self.end_experiment(&mut ctl, RollbackReason::Shutdown)
                 .await;
+        }
+        // Stopping in order proves the restored mode did not hang the machine, however soon
+        // after the boot it happens.
+        let sentinel = ctl.files.boot_sentinel();
+        if let Ok(Some(found)) = persist::read_json::<BootSentinel>(&sentinel)
+            && found.boot_id == ctl.boot_id
+            && let Err(error) = persist::remove(&sentinel)
+        {
+            tracing::warn!("{error:#}");
         }
     }
 }

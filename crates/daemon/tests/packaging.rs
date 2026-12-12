@@ -86,6 +86,34 @@ fn activation_starts_the_hardened_unit() {
     }
 }
 
+/// Menus show the generic name under "ufo", the only hint of what the app is for.
+#[test]
+fn the_application_menu_names_the_supported_laptops() {
+    let entry = packaging("desktop/io.github.lucastelso.ufo.desktop");
+    for key in [
+        "GenericName=",
+        "GenericName[pt_BR]=",
+        "Comment=",
+        "Comment[pt_BR]=",
+    ] {
+        let line = entry.lines().find(|l| l.starts_with(key)).unwrap();
+        assert!(line.contains("Dell G-Series"), "{line}");
+    }
+}
+
+/// packaging/bump-version.sh changes them together.
+#[test]
+fn every_manifest_has_the_same_version() {
+    for manifest in ["src-tauri/tauri.conf.json", "package.json"] {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../apps/gui")
+            .join(manifest);
+        let json: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(json["version"], env!("CARGO_PKG_VERSION"), "{manifest}");
+    }
+}
+
 /// Every system file and binary must ship in both the .rpm and the .deb.
 #[test]
 fn rpm_and_deb_ship_the_same_files() {

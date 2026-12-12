@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use clap::{Parser, ValueEnum};
+use ufo_core::boot::STARTUP_HOLD;
 use ufo_core::dbus::BUS_NAME;
 use ufo_daemon::actor::HardwareHandle;
 use ufo_daemon::agents::AgentDetector;
@@ -130,6 +131,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
         bios_version: bios_version.clone(),
         files: StateFiles::new(&args.state_dir),
         settle: PROFILE_SETTLE,
+        startup_hold: STARTUP_HOLD,
     };
     let services = Services {
         hardware,
@@ -142,7 +144,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
 
     let daemon = Daemon::start(connection.clone(), services, DaemonConfig::default()).await?;
     if let Ok(system) = system {
-        tokio::spawn(logind::watch_sleep(daemon.clone(), system));
+        tokio::spawn(logind::watch(daemon.clone(), system));
     }
     connection
         .request_name(BUS_NAME)

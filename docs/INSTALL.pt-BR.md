@@ -212,7 +212,18 @@ ufoctl events --since 10m
 ufoctl profile boot-validate frio
 sudo reboot                       # validado para boot: é restaurado
 ufoctl status
+
+ufoctl profile boot-validate frio --off
+ufoctl remember on
+ufoctl set --fan 1=50% --fan 2=50%
+sudo reboot                       # lembrado: é restaurado; confira de novo um minuto após o login
+ufoctl status
+ufoctl events --since 10m
 ```
+
+O ambiente gráfico aplica o próprio modo de energia no login. Com um modo restaurado, o ufod
+devolve o seu e registra um evento `external_override`; depois disso o controle de energia do
+ambiente funciona como sempre.
 
 ### 6.8 Sistema
 

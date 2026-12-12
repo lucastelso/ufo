@@ -48,7 +48,8 @@ tests (workspace lint).
 | `/var/lib/ufo/profiles/*.toml` | root, 0600 | user profiles and their status |
 | `/var/lib/ufo/firmware-ceiling.json` | root, 0600 | power ceiling learned from the firmware, per BIOS version |
 | `/var/lib/ufo/baseline.json` | root, 0600 | firmware values captured before ufo's first write in the boot, + `boot_id` |
-| `/var/lib/ufo/last-profile.json` | root, 0600 | last profile applied, candidate for boot restore |
+| `/var/lib/ufo/last-profile.json` | root, 0600 | last profile or manual settings the user kept, candidate for boot restore |
+| `/var/lib/ufo/settings.json` | root, 0600 | daemon choices: "remember my mode" |
 | `/var/lib/ufo/experiment.json` | root, 0600 | snapshot of the running experiment + `boot_id` |
 | `/var/lib/ufo/boot-sentinel.json` | root, 0600 | boot restore sentinel |
 | `/usr/lib/systemd/system/ufod.service` | — | hardened unit |
@@ -216,14 +217,17 @@ All accepted on 2026-12-06.
   - Built-in profiles (the firmware profiles) plus user profiles in `/var/lib/ufo/profiles/`.
   - Statuses `Draft → Confirmed → BootValidated`. `Confirmed` requires surviving a confirmed
     experiment; `BootValidated` is an explicit user flag.
-  - At startup, only a `BootValidated` profile may be restored.
+  - At startup, only a `BootValidated` profile may be restored, unless the user turned on
+    "remember my mode" (ADR-016).
   - Before restoring at boot, the daemon writes a sentinel with the `boot_id` and removes it
     after a few stable minutes. If it finds a sentinel from an earlier boot, it does not
     restore and records the event.
   - Switching settings returns the knobs the previous ones changed, and the new ones leave
     alone, to the firmware baseline (captured before ufo's first write in the boot), best
     effort.
-  - After a boot that died before the sentinel was cleared, the last profile is forgotten,
+  - Stopping the daemon in order clears the sentinel: restarting the computer soon after a boot
+    is not a failure.
+  - After a boot that died before the sentinel was cleared, the last mode is forgotten,
     so the next boots do not retry it either.
 - **Consequences:** an unstable profile never ends up in a boot loop.
 
@@ -310,10 +314,38 @@ All accepted on 2026-12-06.
   - A new request replaces a running ad-hoc experiment by rolling it back first, so a snapshot
     never mixes two requests. Trying a saved profile blocks manual changes until it ends.
   - Manual settings arm the thermal watchdog like any custom setting, are reconciled like a
-    profile and are never restored at boot.
+    profile and are restored at boot only with "remember my mode" (ADR-016).
 - **Consequences:** sliders in the GUI and `ufoctl set` work without a password and without a
   countdown in the common case, while changes that could heat the machine beyond its factory
   behaviour keep the dead-man's switch.
+
+### ADR-016 — Remember my mode
+
+- **Context:** users expect the mode they chose to survive a restart. Marking each profile for
+  boot was easy to miss and did not cover live control. Restoring alone is not enough either:
+  tuned applies its profile about a second after ufod starts, and KDE applies the power mode of
+  its settings at login, both of which the `follow` policy (ADR-007) used to accept.
+- **Decision:**
+  - One switch, off by default, changed with `SetRememberMode` under `manage-profiles`. Turning
+    it on is the explicit mark that invariant 4 asks for, given once for everything the user
+    keeps.
+  - ufod records the last mode on every choice of the user: a profile by name, or the manual
+    settings themselves. Changes made by other programs, the desktop slider included, are
+    followed as before but not recorded.
+  - With the switch on, confirmed profiles and manual settings are restored like boot-validated
+    profiles: revalidated, applied in a transaction, guarded by the sentinel and the thermal
+    watchdog. Drafts and unconfirmed experiments never are. A watchdog trip, a failed boot and
+    returning to the firmware values erase the record.
+  - For 60 s after the restore, and again after each desktop login (logind `SessionNew`, class
+    `user`, type `wayland` or `x11`), a platform profile changed by another program is put back
+    instead of followed, with the usual backoff and contention limit. Choosing anything in ufo
+    ends the hold.
+  - The switch has its own methods instead of a field in `State`, whose wire format is
+    positional, so an older interface keeps working with a newer daemon.
+- **Consequences:** the mode survives restarts and package upgrades. Moving the desktop slider
+  within a minute of logging in has no lasting effect while a restored mode is held. If the
+  NVIDIA driver is not loaded when ufod starts, a mode with GPU settings is refused for that boot
+  and kept for the next one.
 
 ## 3. D-Bus contract (draft v1)
 
@@ -338,6 +370,8 @@ All accepted on 2026-12-06.
 | `RevertExperiment(id: s)` | method | open (reverting is always safe) |
 | `SaveProfile(name: s, spec: ProfileSpec)` / `DeleteProfile(name: s)` | method | `…ufo.manage-profiles` |
 | `SetBootValidated(name: s, value: b)` | method | `…ufo.manage-profiles` |
+| `GetRememberMode() → b` | method | open |
+| `SetRememberMode(value: b)` | method | `…ufo.manage-profiles` |
 | `StateChanged(State)` | signal | — |
 | `ExperimentStarted(id: s, deadline_ms: x)` / `ExperimentEnded(id: s, outcome: s, reason: s)` | signal | — |
 | `WatchdogTripped(sensor: s, temp_mc: i, sustained_s: u)` | signal | — |

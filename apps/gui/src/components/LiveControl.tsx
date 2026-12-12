@@ -5,10 +5,11 @@ import { boostPercent, boostRaw, errorText, rpm, value, watts } from "../format"
 import { t } from "../i18n";
 import { Choice, Slider, Switch } from "./controls";
 import { Help } from "./Help";
+import { type Remember, RememberMode } from "./RememberMode";
 
 type Tone = "good" | "warning" | "critical";
 
-interface Props {
+interface Props extends Remember {
   state: StateDto | null;
   capabilities: CapabilitiesDto | null;
   limits: LimitsDto | null;
@@ -61,7 +62,7 @@ function toSpec(draft: Draft): ProfileSpecDto {
   };
 }
 
-export function LiveControl({ state, capabilities, limits, latest, notify, onDiagnostics }: Props) {
+export function LiveControl({ state, capabilities, limits, latest, remember, onRemember, notify, onDiagnostics }: Props) {
   const seed = state?.experiment ? state.experiment.spec : (state?.active_profile?.spec ?? null);
   const seedKey = JSON.stringify(seed);
   const [draft, setDraft] = useState<Draft>(() => fromSpec(seed));
@@ -311,6 +312,7 @@ export function LiveControl({ state, capabilities, limits, latest, notify, onDia
         <button disabled={locked || !state?.active_profile} onClick={() => apply(fromSpec(null))}>
           {t("live.firmware")}
         </button>
+        <RememberMode remember={remember} onRemember={onRemember} disabled={!state || state.observe_only} />
         <span className="spacer" />
         <input
           aria-label={t("live.save.placeholder")}

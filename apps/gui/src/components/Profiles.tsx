@@ -4,16 +4,17 @@ import type { CapabilitiesDto, LimitsDto, ProfileDto, ProfileSpecDto, StateDto }
 import { describeSpec, errorText, statusLabel } from "../format";
 import { t } from "../i18n";
 import { Help } from "./Help";
+import { type Remember, RememberMode } from "./RememberMode";
 import { SettingsForm } from "./SettingsForm";
 
-interface Props {
+interface Props extends Remember {
   state: StateDto | null;
   capabilities: CapabilitiesDto | null;
   limits: LimitsDto | null;
   notify: (message: string, tone?: "good" | "warning" | "critical") => void;
 }
 
-export function Profiles({ state, capabilities, limits, notify }: Props) {
+export function Profiles({ state, capabilities, limits, remember, onRemember, notify }: Props) {
   const [profiles, setProfiles] = useState<ProfileDto[]>([]);
   const [busy, setBusy] = useState(false);
 
@@ -47,8 +48,9 @@ export function Profiles({ state, capabilities, limits, notify }: Props) {
         <h2>{t("profiles.title")}</h2>
         <p className="subtitle">{t("profiles.subtitle")}</p>
         <p className="flow">
-          {t("profiles.flow", { seconds: timeout })} <Help topic="help.status" />
+          {t(remember ? "profiles.flow.remember" : "profiles.flow", { seconds: timeout })} <Help topic="help.status" />
         </p>
+        <RememberMode remember={remember} onRemember={onRemember} disabled={busy || state?.observe_only} />
         <table>
           <thead>
             <tr>
@@ -93,7 +95,7 @@ export function Profiles({ state, capabilities, limits, notify }: Props) {
                           {t("profiles.try", { seconds: timeout })}
                         </button>
                       )}
-                      {!p.builtin && p.status !== "draft" && (
+                      {!p.builtin && p.status !== "draft" && !remember && (
                         <button
                           disabled={busy}
                           onClick={() =>
