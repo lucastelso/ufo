@@ -16,6 +16,7 @@ type Handler = (payload: unknown) => void;
 const listeners = new Map<string, Set<Handler>>();
 let profile = "performance";
 let manual: ProfileSpecDto | null = null;
+let remember = false;
 
 function emit(event: string, payload: unknown): void {
   for (const handler of listeners.get(event) ?? []) handler(payload);
@@ -164,6 +165,10 @@ export const demo = {
         emit("ufo://state", state());
       },
       save_profile: () => undefined,
+      get_remember_mode: () => remember,
+      set_remember_mode: () => {
+        remember = Boolean(args.value);
+      },
       toggle_gmode: () => {
         profile = profile === "performance" ? "balanced" : "performance";
         manual = null;
@@ -176,7 +181,7 @@ export const demo = {
       },
       query: () => series(args.metrics as string[], Number(args.from), Number(args.to), String(args.granularity)),
       events: () => [
-        { ts_ms: Date.now() - 600_000, kind: "daemon_started", detail: "ufod 0.1.0 (demo)" },
+        { ts_ms: Date.now() - 600_000, kind: "daemon_started", detail: "ufod (demo)" },
         { ts_ms: Date.now() - 300_000, kind: "thermal_profile_changed", detail: "balanced → performance" },
         { ts_ms: Date.now() - 60_000, kind: "profile_applied", detail: "manual settings: profile custom, fan 1 boost 128" },
       ],

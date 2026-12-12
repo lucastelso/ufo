@@ -4,6 +4,7 @@ import type { CapabilitiesDto, LimitsDto, SampleDto, StateDto } from "../binding
 import { boostPercent, celsius, errorText, rpm, value, watts } from "../format";
 import { t } from "../i18n";
 import { LiveControl } from "./LiveControl";
+import type { Remember } from "./RememberMode";
 import { type ChartSeries, type Threshold, TimeChart } from "./TimeChart";
 
 type Range = "live" | "1h" | "6h" | "24h" | "7d";
@@ -32,7 +33,7 @@ function fromSamples(samples: SampleDto[]): Rows {
 /** Distance to the watchdog threshold below which a tile warns. */
 const NEAR_LIMIT_C = 5;
 
-interface Props {
+interface Props extends Remember {
   state: StateDto | null;
   latest: SampleDto | null;
   capabilities: CapabilitiesDto | null;
@@ -41,7 +42,7 @@ interface Props {
   onDiagnostics: () => void;
 }
 
-export function Dashboard({ state, latest, capabilities, limits, notify, onDiagnostics }: Props) {
+export function Dashboard({ state, latest, capabilities, limits, remember, onRemember, notify, onDiagnostics }: Props) {
   const onError = useCallback((message: string) => notify(message, "critical"), [notify]);
   const [range, setRange] = useState<Range>("live");
   const [rows, setRows] = useState<Rows>({ x: [], get: () => [] });
@@ -180,6 +181,8 @@ export function Dashboard({ state, latest, capabilities, limits, notify, onDiagn
         capabilities={capabilities}
         limits={limits}
         latest={latest}
+        remember={remember}
+        onRemember={onRemember}
         notify={notify}
         onDiagnostics={onDiagnostics}
       />

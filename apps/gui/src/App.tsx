@@ -53,6 +53,7 @@ export function App({ systemLanguage }: { systemLanguage: Language }) {
   const [capabilities, setCapabilities] = useState<CapabilitiesDto | null>(null);
   const [limits, setLimits] = useState<LimitsDto | null>(null);
   const [latest, setLatest] = useState<SampleDto | null>(null);
+  const [remember, setRemember] = useState<boolean | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   const notify = useCallback((message: string, tone?: Tone) => {
@@ -70,6 +71,7 @@ export function App({ systemLanguage }: { systemLanguage: Language }) {
       .catch(() => undefined);
     api.getCapabilities().then(setCapabilities).catch(() => undefined);
     api.getLimits().then(setLimits).catch(() => undefined);
+    api.getRememberMode().then(setRemember).catch(() => setRemember(null));
   }, []);
 
   useEffect(() => {
@@ -118,6 +120,16 @@ export function App({ systemLanguage }: { systemLanguage: Language }) {
     try {
       await api.toggleGmode();
       refresh();
+    } catch (e) {
+      notify(errorText(e), "critical");
+    }
+  };
+
+  const chooseRemember = async (value: boolean) => {
+    try {
+      await api.setRememberMode(value);
+      setRemember(value);
+      notify(t(value ? "remember.on" : "remember.off"), "good");
     } catch (e) {
       notify(errorText(e), "critical");
     }
@@ -197,11 +209,22 @@ export function App({ systemLanguage }: { systemLanguage: Language }) {
             latest={latest}
             capabilities={capabilities}
             limits={limits}
+            remember={remember}
+            onRemember={chooseRemember}
             notify={notify}
             onDiagnostics={() => setPage("diagnostics")}
           />
         )}
-        {page === "profiles" && <Profiles state={state} capabilities={capabilities} limits={limits} notify={notify} />}
+        {page === "profiles" && (
+          <Profiles
+            state={state}
+            capabilities={capabilities}
+            limits={limits}
+            remember={remember}
+            onRemember={chooseRemember}
+            notify={notify}
+          />
+        )}
         {page === "events" && <Events onError={onError} />}
         {page === "diagnostics" && <Diagnostics status={status} state={state} notify={notify} />}
       </main>

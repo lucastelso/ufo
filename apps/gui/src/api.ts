@@ -72,6 +72,8 @@ export const api = {
   deleteProfile: (name: string) => call<void>("delete_profile", { name }),
   setBootValidated: (name: string, value: boolean) =>
     call<void>("set_boot_validated", { name, value }),
+  getRememberMode: () => call<boolean>("get_remember_mode"),
+  setRememberMode: (value: boolean) => call<void>("set_remember_mode", { value }),
   recent: (seconds: number) => call<SampleDto[]>("recent", { seconds }),
   query: (metrics: string[], from: number, to: number, granularity: string) =>
     call<SeriesDto[]>("query", { metrics, from, to, granularity }),

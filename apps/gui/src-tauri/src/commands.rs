@@ -136,6 +136,16 @@ pub async fn set_boot_validated(bridge: Bridged<'_>, name: String, value: bool) 
 }
 
 #[tauri::command]
+pub async fn get_remember_mode(bridge: Bridged<'_>) -> Result<bool> {
+    Ok(manager(&bridge).await?.get_remember_mode().await?)
+}
+
+#[tauri::command]
+pub async fn set_remember_mode(bridge: Bridged<'_>, value: bool) -> Result<()> {
+    Ok(manager(&bridge).await?.set_remember_mode(value).await?)
+}
+
+#[tauri::command]
 pub async fn recent(bridge: Bridged<'_>, seconds: u32) -> Result<Vec<SampleDto>> {
     Ok(telemetry(&bridge).await?.recent(seconds).await?)
 }

@@ -43,6 +43,8 @@ pub fn run(webkit_workaround: bool) -> ExitCode {
             commands::save_profile,
             commands::delete_profile,
             commands::set_boot_validated,
+            commands::get_remember_mode,
+            commands::set_remember_mode,
             commands::recent,
             commands::query,
             commands::events,
