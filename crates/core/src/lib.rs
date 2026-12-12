@@ -10,6 +10,7 @@ pub mod capabilities;
 #[cfg(feature = "dbus")]
 pub mod dbus;
 pub mod experiment;
+pub mod fan_curve;
 pub mod gpu;
 pub mod hal;
 pub mod power;

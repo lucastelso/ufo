@@ -3,8 +3,8 @@
 use zbus::Error;
 
 use super::{
-    CapabilitiesDto, ERROR_PREFIX, EventDto, LimitsDto, MetricDto, MetricValueDto, ProfileDto,
-    ProfileSpecDto, SampleDto, SeriesDto, StateDto,
+    CapabilitiesDto, ERROR_PREFIX, EventDto, FanEstimateDto, LimitsDto, MetricDto, MetricValueDto,
+    ProfileDto, ProfileSpecDto, SampleDto, SeriesDto, StateDto,
 };
 
 #[zbus::proxy(
@@ -16,6 +16,7 @@ pub trait Manager {
     fn get_state(&self) -> zbus::Result<StateDto>;
     fn get_capabilities(&self) -> zbus::Result<CapabilitiesDto>;
     fn get_limits(&self) -> zbus::Result<LimitsDto>;
+    fn get_fan_estimates(&self) -> zbus::Result<Vec<FanEstimateDto>>;
     fn list_profiles(&self) -> zbus::Result<Vec<ProfileDto>>;
     fn apply_profile(&self, name: &str) -> zbus::Result<()>;
     #[zbus(name = "ToggleGMode")]

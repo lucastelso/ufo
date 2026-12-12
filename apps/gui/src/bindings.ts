@@ -65,6 +65,12 @@ contended: Array<string>, };
 
 export type FanInfoDto = { id: number, label: string | null, max_rpm: number | null, boost_writable: boolean, };
 
+export type FanEstimateDto = { fan: number, 
+/**
+ * RPM at each 5 % of boost, from 0 to 100 %; `None` where nothing has been measured.
+ */
+rpm: Array<number | null>, };
+
 export type CpuPowerCapabilitiesDto = { msr: boolean, mmio: boolean, pl2: boolean, energy_counter: boolean, };
 
 export type GpuCapabilitiesDto = { name: string, power_limit_range: WattRangeDto | null, default_power_limit_w: number | null, max_graphics_clock_mhz: number | null, supports_locked_clocks: boolean, };

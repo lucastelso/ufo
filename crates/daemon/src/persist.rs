@@ -137,6 +137,10 @@ impl StateFiles {
         self.dir.join("firmware-ceiling.json")
     }
 
+    pub fn fan_measurements(&self) -> PathBuf {
+        self.dir.join("fan-curves.json")
+    }
+
     pub fn profiles(&self) -> PathBuf {
         self.dir.join("profiles")
     }

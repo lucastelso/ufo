@@ -60,6 +60,7 @@ async fn setup(agents: Vec<AgentStatus>) -> Setup {
             policy: SafetyPolicy::default(),
             boot_id: "4f1c2b4e-0000-4000-8000-00000000000a".to_owned(),
             bios_version: Some("1.36.0".to_owned()),
+            model: Some("Dell Inc. Dell G15 5530".to_owned()),
             files: StateFiles::new(state.path()),
             settle: Duration::ZERO,
             startup_hold: Duration::ZERO,

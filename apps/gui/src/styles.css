@@ -580,6 +580,14 @@ code {
   margin: 6px 0 0;
 }
 
+.slider-ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 .num {
   font-variant-numeric: tabular-nums;
 }

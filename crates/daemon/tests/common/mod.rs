@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use ufo_core::boot::STARTUP_HOLD;
 use ufo_core::dbus::{
-    CapabilitiesDto, EventDto, LimitsDto, MetricDto, MetricValueDto, ProfileDto, ProfileSpecDto,
-    SampleDto, SeriesDto, StateDto,
+    CapabilitiesDto, EventDto, FanEstimateDto, LimitsDto, MetricDto, MetricValueDto, ProfileDto,
+    ProfileSpecDto, SampleDto, SeriesDto, StateDto,
 };
 use ufo_core::safety::SafetyPolicy;
 use ufo_daemon::actor::HardwareHandle;
@@ -38,6 +38,7 @@ pub trait Manager {
     fn get_capabilities(&self) -> zbus::Result<CapabilitiesDto>;
     fn list_profiles(&self) -> zbus::Result<Vec<ProfileDto>>;
     fn get_limits(&self) -> zbus::Result<LimitsDto>;
+    fn get_fan_estimates(&self) -> zbus::Result<Vec<FanEstimateDto>>;
     fn apply_profile(&self, name: &str) -> zbus::Result<()>;
     #[zbus(name = "ToggleGMode")]
     fn toggle_gmode(&self) -> zbus::Result<()>;
@@ -188,6 +189,7 @@ pub async fn start(mock: &MockHal, state_dir: &Path, options: Options) -> Harnes
             policy: options.policy,
             boot_id: options.boot_id.to_owned(),
             bios_version: Some("1.36.0".to_owned()),
+            model: Some("Dell Inc. Dell G15 5530".to_owned()),
             files: StateFiles::new(state_dir),
             settle: Duration::ZERO,
             startup_hold: options.startup_hold,

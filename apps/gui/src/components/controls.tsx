@@ -12,8 +12,10 @@ interface SliderProps {
   disabled?: boolean;
   /** Shown next to the label, e.g. "45 W". */
   display: (value: number) => string;
-  /** Extra text below the slider: the current reading or a hint. */
-  note?: ReactNode;
+  /** What each end of the track stands for. */
+  ends?: [ReactNode, ReactNode];
+  /** Extra text below the slider: the current reading or a hint, also while dragging. */
+  note?: ReactNode | ((value: number) => ReactNode);
   /** Called while dragging, for the label. */
   onInput?: (value: number) => void;
   /** Called once the value settles: pointer released or 600 ms after the last key. */
@@ -23,7 +25,7 @@ interface SliderProps {
 const KEY_DELAY_MS = 600;
 
 /** A range input that applies when released, not on every pixel of a drag. */
-export function Slider({ label, help, min, max, step = 1, value, disabled, display, note, onInput, onCommit }: SliderProps) {
+export function Slider({ label, help, min, max, step = 1, value, disabled, display, ends, note, onInput, onCommit }: SliderProps) {
   const [local, setLocal] = useState(value);
   const dragging = useRef(false);
   const timer = useRef<number | undefined>(undefined);
@@ -73,7 +75,13 @@ export function Slider({ label, help, min, max, step = 1, value, disabled, displ
         onPointerUp={(e) => commit(Number((e.target as HTMLInputElement).value))}
         onPointerCancel={(e) => commit(Number((e.target as HTMLInputElement).value))}
       />
-      {note && <div className="slider-note">{note}</div>}
+      {ends && (
+        <div className="slider-ends num">
+          <span>{ends[0]}</span>
+          <span>{ends[1]}</span>
+        </div>
+      )}
+      {note && <div className="slider-note">{typeof note === "function" ? note(local) : note}</div>}
     </div>
   );
 }

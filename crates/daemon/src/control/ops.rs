@@ -34,6 +34,20 @@ impl Inner {
             .collect())
     }
 
+    pub(crate) async fn fan_estimates(&self) -> Result<Vec<FanEstimateDto>, UfoError> {
+        let caps = self.capabilities_or_error().await?;
+        let ctl = self.control.lock().await;
+        Ok(caps
+            .fans
+            .iter()
+            .filter(|fan| fan.boost_writable)
+            .map(|fan| FanEstimateDto {
+                fan: fan.id.channel(),
+                rpm: ctl.fan_learner.estimates(fan.id, fan.max_rpm),
+            })
+            .collect())
+    }
+
     pub(crate) async fn limits(&self) -> Result<LimitsDto, UfoError> {
         let caps = self.capabilities_or_error().await?;
         let ctl = self.control.lock().await;
