@@ -52,8 +52,8 @@
   </action>
 
   <action id="io.github.lucastelso.ufo.manage-profiles">
-    <description>Save, delete and boot-validate profiles</description>
-    <description xml:lang="pt_BR">Salvar, apagar e validar perfis para o boot</description>
+    <description>Save and delete profiles, and choose what is restored at boot</description>
+    <description xml:lang="pt_BR">Salvar e apagar perfis, e escolher o que é restaurado no boot</description>
     <message>Authentication is required to manage hardware profiles</message>
     <message xml:lang="pt_BR">É necessário autenticar para gerenciar perfis de hardware</message>
     <defaults>

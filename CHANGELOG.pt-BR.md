@@ -9,6 +9,24 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Adicionado
+
+- **Lembrar meu modo ao reiniciar**, uma chave no aplicativo e `ufoctl remember on|off`,
+  desligada por padrão. O último perfil ou ajuste manual que você manteve volta quando o
+  computador liga, e o ufod o protege enquanto o tuned e o ambiente gráfico aplicam o próprio modo
+  de energia na inicialização e no login. Rascunhos, ajustes não confirmados e modos que
+  superaqueceram ou travaram um boot nunca voltam.
+- D-Bus: `GetRememberMode` e `SetRememberMode`.
+
+### Alterado
+
+- O menu de aplicativos descreve o ufo como controle térmico para notebooks Dell G-Series.
+
+### Corrigido
+
+- Reiniciar o computador menos de dois minutos depois de uma restauração contava como boot com
+  falha, e o ufod esquecia o perfil. Uma parada em ordem não conta mais.
+
 ## [0.1.0] - 2026-12-09
 
 ### Adicionado

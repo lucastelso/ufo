@@ -9,6 +9,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Remember my mode after a restart**, a switch in the app and `ufoctl remember on|off`, off by
+  default. The last profile or manual settings you kept come back when the computer starts, and
+  ufod holds them while tuned and the desktop apply their own power mode at startup and login.
+  Drafts, unconfirmed settings and modes that overheated or hung a boot never come back.
+- D-Bus: `GetRememberMode` and `SetRememberMode`.
+
+### Changed
+
+- The application menu describes ufo as a thermal control for Dell G-Series laptops.
+
+### Fixed
+
+- Restarting the computer within two minutes of a restore counted as a failed boot, and ufod
+  forgot the profile. A clean stop no longer does.
+
 ## [0.1.0] - 2026-12-09
 
 ### Added

@@ -48,7 +48,8 @@ de testes (lint do workspace).
 | `/var/lib/ufo/profiles/*.toml` | root, 0600 | perfis do usuário e seus estados |
 | `/var/lib/ufo/firmware-ceiling.json` | root, 0600 | teto de potência aprendido do firmware, por versão de BIOS |
 | `/var/lib/ufo/baseline.json` | root, 0600 | valores do firmware capturados antes da primeira escrita do ufo no boot, + `boot_id` |
-| `/var/lib/ufo/last-profile.json` | root, 0600 | último perfil aplicado, candidato à restauração no boot |
+| `/var/lib/ufo/last-profile.json` | root, 0600 | último perfil ou ajuste manual que o usuário manteve, candidato à restauração no boot |
+| `/var/lib/ufo/settings.json` | root, 0600 | escolhas do daemon: "lembrar meu modo" |
 | `/var/lib/ufo/experiment.json` | root, 0600 | snapshot do experimento em andamento + `boot_id` |
 | `/var/lib/ufo/boot-sentinel.json` | root, 0600 | sentinela da restauração no boot |
 | `/usr/lib/systemd/system/ufod.service` | — | unit endurecida |
@@ -214,14 +215,17 @@ Todas aceitas em 2026-12-06.
   - Perfis built-in (os perfis de firmware) mais perfis do usuário em `/var/lib/ufo/profiles/`.
   - Estados `Draft → Confirmed → BootValidated`. `Confirmed` exige ter sobrevivido a um
     experimento confirmado; `BootValidated` é uma marcação explícita do usuário.
-  - No startup, só um perfil `BootValidated` pode ser restaurado.
+  - No startup, só um perfil `BootValidated` pode ser restaurado, a menos que o usuário tenha
+    ligado "lembrar meu modo" (ADR-016).
   - Antes de restaurar no boot, o daemon grava uma sentinela com o `boot_id` e a remove depois de
     alguns minutos estáveis. Se encontrar sentinela de um boot anterior, não restaura e registra o
     evento.
   - Ao trocar de configuração, os knobs que a anterior mudava e a nova não define voltam ao
     baseline do firmware (capturado antes da primeira escrita do ufo no boot), em melhor
     esforço.
-  - Depois de um boot que morreu antes de a sentinela ser removida, o último perfil é esquecido,
+  - Parar o daemon em ordem remove a sentinela: reiniciar o computador logo depois de um boot não
+    é uma falha.
+  - Depois de um boot que morreu antes de a sentinela ser removida, o último modo é esquecido,
     para que os boots seguintes também não o tentem.
 - **Consequências:** um perfil instável nunca entra em loop de boot.
 
@@ -312,10 +316,39 @@ Todas aceitas em 2026-12-06.
     snapshot nunca misture dois pedidos. Testar um perfil salvo bloqueia ajustes manuais até o
     teste acabar.
   - Ajustes manuais armam o watchdog térmico como qualquer ajuste customizado, são reconciliados
-    como um perfil e nunca são restaurados no boot.
+    como um perfil e só são restaurados no boot com "lembrar meu modo" (ADR-016).
 - **Consequências:** os sliders da interface e o `ufoctl set` funcionam sem senha e sem contagem
   regressiva no caso comum, enquanto mudanças que poderiam esquentar a máquina além do
   comportamento de fábrica mantêm o dead-man's switch.
+
+### ADR-016 — Lembrar meu modo
+
+- **Contexto:** o usuário espera que o modo escolhido sobreviva a um reinício. Marcar cada perfil
+  para o boot passava despercebido e não cobria o controle ao vivo. Só restaurar também não
+  basta: o tuned aplica o perfil dele cerca de um segundo depois que o ufod inicia, e o KDE aplica
+  no login o modo de energia das suas configurações, e a política `follow` (ADR-007) aceitava os
+  dois.
+- **Decisão:**
+  - Uma chave, desligada por padrão, alterada com `SetRememberMode` sob `manage-profiles`.
+    Ligá-la é a marcação explícita que a invariante 4 pede, dada uma vez para tudo o que o
+    usuário mantiver.
+  - O ufod registra o último modo a cada escolha do usuário: um perfil pelo nome, ou os próprios
+    ajustes manuais. Mudanças feitas por outros programas, inclusive o controle de energia do
+    ambiente gráfico, continuam sendo seguidas, mas não são registradas.
+  - Com a chave ligada, perfis confirmados e ajustes manuais são restaurados como perfis
+    validados para boot: revalidados, aplicados em transação, protegidos pela sentinela e pelo
+    watchdog térmico. Rascunhos e experimentos não confirmados nunca são. Um disparo do watchdog,
+    um boot que falhou e a volta aos valores do firmware apagam o registro.
+  - Por 60 s depois da restauração, e de novo a cada login gráfico (`SessionNew` do logind, classe
+    `user`, tipo `wayland` ou `x11`), um perfil de plataforma trocado por outro programa é
+    devolvido em vez de seguido, com o backoff e o limite de contenção de sempre. Escolher
+    qualquer coisa no ufo encerra essa janela.
+  - A chave tem métodos próprios em vez de um campo em `State`, cujo formato é posicional, para
+    que uma interface mais antiga continue funcionando com um daemon mais novo.
+- **Consequências:** o modo sobrevive a reinícios e a atualizações do pacote. Mexer no controle de
+  energia do ambiente no primeiro minuto após o login não tem efeito duradouro enquanto um modo
+  restaurado está protegido. Se o driver NVIDIA não estiver carregado quando o ufod inicia, um
+  modo com ajustes de GPU é recusado naquele boot e guardado para o próximo.
 
 ## 3. Contrato D-Bus (rascunho v1)
 
@@ -340,6 +373,8 @@ Todas aceitas em 2026-12-06.
 | `RevertExperiment(id: s)` | método | livre (reverter é sempre seguro) |
 | `SaveProfile(name: s, spec: ProfileSpec)` / `DeleteProfile(name: s)` | método | `…ufo.manage-profiles` |
 | `SetBootValidated(name: s, value: b)` | método | `…ufo.manage-profiles` |
+| `GetRememberMode() → b` | método | aberto |
+| `SetRememberMode(value: b)` | método | `…ufo.manage-profiles` |
 | `StateChanged(State)` | sinal | — |
 | `ExperimentStarted(id: s, deadline_ms: x)` / `ExperimentEnded(id: s, outcome: s, reason: s)` | sinal | — |
 | `WatchdogTripped(sensor: s, temp_mc: i, sustained_s: u)` | sinal | — |

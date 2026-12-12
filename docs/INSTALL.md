@@ -211,7 +211,17 @@ ufoctl events --since 10m
 ufoctl profile boot-validate cool
 sudo reboot                       # boot-validated: restored
 ufoctl status
+
+ufoctl profile boot-validate cool --off
+ufoctl remember on
+ufoctl set --fan 1=50% --fan 2=50%
+sudo reboot                       # remembered: restored; check again a minute after logging in
+ufoctl status
+ufoctl events --since 10m
 ```
+
+The desktop applies its own power mode at login. With a restored mode, ufod puts yours back and
+records an `external_override` event; afterwards the desktop slider works as usual.
 
 ### 6.8 System
 
