@@ -30,6 +30,8 @@ pub trait Manager {
     fn save_profile(&self, name: &str, spec: &ProfileSpecDto) -> zbus::Result<()>;
     fn delete_profile(&self, name: &str) -> zbus::Result<()>;
     fn set_boot_validated(&self, name: &str, value: bool) -> zbus::Result<()>;
+    fn get_remember_mode(&self) -> zbus::Result<bool>;
+    fn set_remember_mode(&self, value: bool) -> zbus::Result<()>;
 
     #[zbus(signal)]
     fn state_changed(&self, state: StateDto) -> zbus::Result<()>;
