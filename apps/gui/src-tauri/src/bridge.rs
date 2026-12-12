@@ -14,6 +14,8 @@ use ufo_core::dbus::{BUS_NAME, MetricValueDto, SampleDto};
 use zbus::Connection;
 use zbus::fdo::DBusProxy;
 
+use crate::tray;
+
 pub const EVENT_DAEMON: &str = "ufo://daemon";
 pub const EVENT_SAMPLE: &str = "ufo://sample";
 pub const EVENT_STATE: &str = "ufo://state";
@@ -167,6 +169,7 @@ pub async fn supervise(app: AppHandle, bridge: Arc<Bridge>) {
         );
     }
     check_daemon(&app, &bridge, &connection).await;
+    tray::refresh(&app).await;
     if let Err(error) = follow_owner(&app, &bridge, &connection).await {
         bridge.set_status(&app, false, Some(format!("cannot follow ufod: {error}")));
     }
@@ -203,6 +206,7 @@ async fn follow_owner(
         } else {
             bridge.set_status(app, false, Some("ufod stopped".to_owned()));
         }
+        tray::refresh(app).await;
     }
     Ok(())
 }
@@ -240,6 +244,7 @@ async fn forward_signals(app: &AppHandle, connection: &Connection) -> zbus::Resu
         while let Some(signal) = states.next().await {
             if let Ok(args) = signal.args() {
                 let _ = handle.emit(EVENT_STATE, args.state.clone());
+                tray::refresh(&handle).await;
             }
         }
     });
@@ -270,6 +275,7 @@ async fn forward_signals(app: &AppHandle, connection: &Connection) -> zbus::Resu
                     sustained_s: args.sustained_s,
                 };
                 let _ = handle.emit(EVENT_WATCHDOG, payload);
+                tray::watchdog_tripped(&handle, &args.sensor, args.temp_mc, args.sustained_s).await;
             }
         }
     });

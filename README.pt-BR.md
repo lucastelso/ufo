@@ -52,6 +52,8 @@
 - **Convive com o desktop.** O controle de modo de energia do KDE e do GNOME continua
   funcionando; o ufo percebe outros programas que mudam os mesmos ajustes (thermald, tuned, o
   próprio firmware) e avisa, em vez de brigar com eles.
+- **Fica na bandeja.** Fechar a janela deixa um ícone que troca de modo. No GNOME isso exige a
+  extensão AppIndicator; veja o [INSTALL](docs/INSTALL.pt-BR.md#ícone-na-bandeja).
 - **Explica a si mesmo.** Cada conceito do aplicativo tem um **?** com uma explicação simples, e
   a interface fala português do Brasil e inglês.
 

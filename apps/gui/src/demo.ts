@@ -187,6 +187,7 @@ export const demo = {
       },
       save_profile: () => undefined,
       get_remember_mode: () => remember,
+      configure_tray: () => true,
       set_remember_mode: () => {
         remember = Boolean(args.value);
       },

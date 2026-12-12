@@ -32,6 +32,31 @@ A interface segue o idioma do sistema (português para locales `pt*`, inglês no
 seletor de idioma no fim da barra lateral permite trocar. O seletor de tema ao lado alterna entre
 claro, escuro e o tema do sistema.
 
+### Ícone na bandeja
+
+Fechar a janela mantém o ufo na bandeja. O menu do ícone troca entre os perfis do firmware e os
+seus perfis confirmados, e **Sair** encerra o aplicativo. Para desativar, use **Manter na bandeja
+ao fechar**, na barra lateral. De qualquer forma, o ufod mantém seus ajustes aplicados: ele não
+precisa do aplicativo.
+
+| Ambiente | O que precisa |
+|---|---|
+| KDE Plasma, Xfce, Cinnamon, MATE | nada |
+| GNOME do Ubuntu | nada; a extensão já vem ativada |
+| GNOME no Fedora, Debian e outros | a extensão **AppIndicator and KStatusNotifierItem Support** |
+
+O GNOME sozinho não mostra ícones de bandeja. Instale a extensão, saia da sessão, entre de novo e
+ative-a:
+
+```sh
+sudo dnf install gnome-shell-extension-appindicator     # Fedora
+sudo apt install gnome-shell-extension-appindicator     # Debian
+gnome-extensions enable appindicatorsupport@rgcjonas.gmail.com
+```
+
+Sem bandeja, fechar a janela encerra o ufo, e a barra lateral avisa. Depois de atualizar o pacote,
+saia do ufo pela bandeja e abra de novo: uma cópia que já estava aberta continua na versão antiga.
+
 Para gerar os pacotes você mesmo, rode `packaging/build.sh`; eles ficam em `target/packages/`.
 
 ## 2. Instalar à mão (desenvolvimento)

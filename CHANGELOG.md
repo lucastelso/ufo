@@ -9,6 +9,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Tray icon.** Closing the window keeps ufo in the tray, where a menu switches between firmware
+  and confirmed profiles. A switch in the sidebar turns this off. GNOME needs the AppIndicator
+  extension; without a tray, closing the window quits, and the app says so.
+- Desktop notifications for thermal watchdog trips while the window is closed.
+
+### Changed
+
+- Opening ufo twice brings the running window to the front.
+
 ## [0.3.0] - 2026-12-12
 
 ### Added

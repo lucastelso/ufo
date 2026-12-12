@@ -11,6 +11,7 @@ import { Events } from "./components/Events";
 import { ExperimentBanner } from "./components/ExperimentBanner";
 import { Help } from "./components/Help";
 import { Profiles } from "./components/Profiles";
+import { TrayChoice } from "./components/TrayChoice";
 
 type Page = "dashboard" | "profiles" | "events" | "diagnostics";
 type Tone = "good" | "warning" | "critical";
@@ -37,7 +38,8 @@ function pageFromHash(): Page {
 
 export function App({ systemLanguage }: { systemLanguage: Language }) {
   const [languageChoice, setLanguageChoice] = useState<LanguageChoice>(storedChoice);
-  setLanguage(resolve(languageChoice, systemLanguage));
+  const language = resolve(languageChoice, systemLanguage);
+  setLanguage(language);
   const chooseLanguage = (choice: LanguageChoice) => {
     storeChoice(choice);
     setLanguageChoice(choice);
@@ -179,6 +181,7 @@ export function App({ systemLanguage }: { systemLanguage: Language }) {
             <option value="pt-BR">{t("language.pt-BR")}</option>
           </select>
         </label>
+        <TrayChoice language={language} />
         <span className="pill">
           <i className="dot" style={{ background: mode === "control" ? "var(--good)" : mode === "observe-only" ? "var(--warning)" : "var(--critical)" }} />
           {mode === "control" ? t("mode.control") : mode === "observe-only" ? t("mode.observe") : t("mode.unavailable")}

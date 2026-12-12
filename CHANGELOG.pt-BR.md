@@ -9,6 +9,17 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Adicionado
+
+- **Ícone na bandeja.** Fechar a janela mantém o ufo na bandeja, onde um menu troca entre os
+  perfis do firmware e os confirmados. Uma chave na barra lateral desativa isso. O GNOME precisa da
+  extensão AppIndicator; sem bandeja, fechar a janela encerra o aplicativo, e ele avisa.
+- Notificações dos disparos do watchdog térmico com a janela fechada.
+
+### Alterado
+
+- Abrir o ufo duas vezes traz a janela existente para a frente.
+
 ## [0.3.0] - 2026-12-12
 
 ### Adicionado

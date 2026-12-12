@@ -158,3 +158,17 @@ appimage: boolean, webkit_workaround: boolean,
  * Interface language from the system locale: `pt-BR` or `en`.
  */
 language: string, };
+
+export type TrayLabels = { tooltip: string, open: string, quit: string, manual: string, 
+/**
+ * Shown the first time the window closes into the tray.
+ */
+hint: string, failed: string, 
+/**
+ * With `{sensor}`, `{temp}` and `{seconds}`.
+ */
+watchdog: string, 
+/**
+ * With `{sensor}`.
+ */
+watchdog_sensor: string, };

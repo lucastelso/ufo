@@ -283,7 +283,7 @@ All accepted on 2026-12-06.
     variable, set `WEBKIT_DISABLE_DMABUF_RENDERER=1` (works around the WebKitGTK white screen).
   - The AppImage contains only the GUI and, without an installed daemon, shows diagnostics and
     an installation assistant through PackageKit (D-Bus/polkit, no subprocess): the user picks
-    the downloaded ufo `.rpm`/`.deb` in a file dialog (the only plugin, `dialog:allow-open`) and
+    the downloaded ufo `.rpm`/`.deb` in a file dialog (`dialog:allow-open`) and
     PackageKit installs it after polkit authentication.
   - The Rust side only bridges: one bus connection, daemon availability through
     `NameOwnerChanged`, signals forwarded as Tauri events, and errors returned with the daemon's
@@ -362,6 +362,23 @@ All accepted on 2026-12-06.
 - **Consequences:** the sliders show a minimum, a maximum and the expected speed, and say when
   more boost changes nothing. On an unmeasured model they appear after the first minutes of use.
   The base speed follows the temperature, so the estimate for Auto is only a recent value.
+
+### ADR-018 — Tray icon and closing the window
+
+- **Context:** users want the app at hand without a window. GNOME shows no tray icons without an
+  extension, and an app hidden with no icon could not be reached again.
+- **Decision:**
+  - The icon speaks StatusNotifierItem over D-Bus (Tauri's `linux-ksni` backend), so packages need
+    no libappindicator.
+  - Closing the window destroys it instead of hiding it, which frees the web view's memory; the
+    icon or a second launch builds it again. `tauri-plugin-single-instance` keeps one process.
+  - ufo checks for a tray host at that moment. Without one, or with the preference off, closing
+    the window quits.
+  - The menu applies profiles with the same `ApplyProfile` call as the window, under the same
+    polkit rules. The web view sends the translated texts.
+  - While there is no window, watchdog trips and failed switches become desktop notifications.
+- **Consequences:** ufod never depends on the app, so quitting it changes nothing on the hardware.
+  After a package upgrade, a copy waiting in the tray stays on the old version until it quits.
 
 ## 3. D-Bus contract (draft v1)
 
