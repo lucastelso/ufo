@@ -73,7 +73,7 @@ experiment (`HARDWARE_DISCOVERY.md`) confirms how the EC interprets values above
 - Thermal watchdog, safe boot (only boot-validated profiles) and a boot sentinel.
 - Time-series telemetry (1 Hz, per-minute and per-hour rollups, retention).
 - Detection of competing agents (`thermald`, `tuned-ppd`, `nvidia-powerd`, `awccd`).
-- Software fan curve (Phase 11b, subject to the E2 experiment).
+- Software fan curves, one per fan (Phase 11b).
 
 ## 4. Out of scope for v1
 

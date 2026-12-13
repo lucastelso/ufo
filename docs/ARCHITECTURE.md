@@ -50,6 +50,8 @@ tests (workspace lint).
 | `/var/lib/ufo/baseline.json` | root, 0600 | firmware values captured before ufo's first write in the boot, + `boot_id` |
 | `/var/lib/ufo/last-profile.json` | root, 0600 | last profile or manual settings the user kept, candidate for boot restore |
 | `/var/lib/ufo/fan-curves.json` | root, 0600 | fan speeds measured per boost |
+| `/var/lib/ufo/cooling-curves.json` | root, 0600 | fan curves drawn by the user |
+| `/var/lib/ufo/fan-hold.json` | root, 0600 | exists while ufod holds `custom`; how to release the fans |
 | `/var/lib/ufo/settings.json` | root, 0600 | daemon choices: "remember my mode" and the G key |
 | `/var/lib/ufo/experiment.json` | root, 0600 | snapshot of the running experiment + `boot_id` |
 | `/var/lib/ufo/boot-sentinel.json` | root, 0600 | boot restore sentinel |
@@ -371,7 +373,7 @@ All accepted on 2026-12-06.
     `None` below the lowest boost known. The estimates inform the user and never drive control.
 - **Consequences:** the sliders show a minimum, a maximum and the expected speed, and say when
   more boost changes nothing. On an unmeasured model they appear after the first minutes of use.
-  The base speed follows the temperature, so the estimate for Auto is only a recent value.
+  On automatic the fan follows its curve (ADR-019), so no single speed is estimated.
 
 ### ADR-018 — Tray icon and closing the window
 
@@ -390,6 +392,31 @@ All accepted on 2026-12-06.
 - **Consequences:** ufod never depends on the app, so quitting it changes nothing on the hardware.
   After a package upgrade, a copy waiting in the tray stays on the old version until it quits.
 
+### ADR-019 — Fan curves in software
+
+- **Context:** a fan can only be boosted in the `custom` profile, and there the G15 5530 keeps a
+  fan without boost at about 2300 RPM whatever the temperature, at least between 39 and 54 °C
+  (E2). "Automatic" was therefore automatic only in the firmware profiles.
+- **Decision:**
+  - While ufo holds `custom`, every fan without a boost of its own follows a curve: boost by
+    temperature of the CPU, the GPU or the hotter of both. This belongs to the fan, not to a
+    profile, so the settings of profiles and the D-Bus types stay as they were.
+  - A curve has 2 to 8 points with rising temperatures and a boost that never falls. Every fan has
+    a default one, chosen by what its label says it cools.
+  - Once per sample: the reading is smoothed, a higher boost is applied after at most 2 s, and a
+    lower one 3 °C later, 10 points every 10 s. Steps of 5 % keep writes to the firmware rare.
+  - Guardrails above the curve: full boost within 5 °C of a watchdog threshold, on either chip,
+    and when the sensor is lost. The watchdog stays armed, since `custom` is a custom setting.
+  - A curve can only add to the speed the fan would have without it, so changing one needs the
+    `tune` action, like live control within the factory values.
+  - If ufod ends, nobody follows the curve. While it holds `custom` it keeps `fan-hold.json`, and
+    `ExecStopPost` runs `ufod --release-fans`, which returns to the firmware profile of the boot
+    unless another program has changed the profile since. A restarted ufod takes the mode up
+    again (ADR-010).
+- **Consequences:** the fans react to heat in every mode ufo offers, also after a crash of the
+  daemon. The default curves come from the measurements of one model; on others they are a careful
+  guess the user can redraw.
+
 ## 3. D-Bus contract (draft v1)
 
 - **Name:** `io.github.lucastelso.Ufo1`
@@ -403,6 +430,8 @@ All accepted on 2026-12-06.
 | `GetCapabilities() → Capabilities` | method | open |
 | `GetLimits() → Limits` | method | open |
 | `GetFanEstimates() → a(y, aau)` | method | open |
+| `GetFanCurves() → a(ysa(yy)b)` | method | open: fan, sensor, points (°C, %), default |
+| `SetFanCurve(fan: y, sensor: s, points: a(yy))` | method | `…ufo.tune`; no points restores the default |
 | `ListProfiles() → a(Profile)` | method | open |
 | `ApplyProfile(name: s)` | method | `…ufo.apply-profile` |
 | `ToggleGMode()` | method | `…ufo.apply-profile` |

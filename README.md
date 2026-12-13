@@ -27,9 +27,9 @@
 <p align="center"><sub>The dashboard, with demo data.</sub></p>
 
 > **Status: pre-alpha.** The packages build and install on Fedora, Debian and Ubuntu, and
-> reading the hardware works on a real Dell G15 5530. Changing the hardware has so far been
-> exercised against a simulated machine; the validation steps for real hardware are in
-> [docs/INSTALL.md](docs/INSTALL.md), section 6.
+> profiles, fan boost, CPU limits and restoring a mode at boot are in use on a real Dell G15 5530.
+> The G key and the fan curves have only run against simulated hardware so far; the validation
+> steps for the real one are in [docs/INSTALL.md](docs/INSTALL.md), section 6.
 
 ## What it does
 
@@ -37,6 +37,8 @@
   peak (PL2) power, the NVIDIA GPU's power limit and clock cap, and Turbo Boost. More fan or
   fewer watts can only cool the machine down, so those changes apply the moment you release
   the slider. Each fan slider shows the speed to expect, measured on your own machine.
+- **Fan curves.** Drag the points of each fan's curve, by CPU or GPU temperature. Fans you have not
+  boosted follow it while ufo is in control, and the firmware takes over if ufod ever stops.
 - **Profiles.** The firmware's own modes (quiet, balanced, performance…) plus your own
   combinations. A profile of yours is tried with a countdown before it can be applied.
 - **Remembers your mode.** Turn on **Remember my mode after a restart** and the last profile or
@@ -122,6 +124,7 @@ ufoctl doctor                        # common problems: AWCC, tuned, missing mod
 ufoctl gmode toggle                  # or press the G key
 ufoctl set --fan 1=50% --fan 2=50%   # live, like AWCC: applies at once
 ufoctl set --pl1 35 --pl2 45         # adds CPU limits to the fans
+ufoctl curve set 1 60=0% 75=20% 85=40%   # what fan 1 does on automatic
 ufoctl set --auto                    # everything back to the firmware
 ufoctl experiment start --pl1 35 --pl2 45 --timeout 60   # rolls back unless you keep it
 ufoctl profile save chill --pl1 35 --pl2 45

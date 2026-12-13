@@ -67,6 +67,14 @@ never sees what you type. `ufoctl gmode key` says whether it works. On Debian 13
 the key gets its code from a rule in the ufo package. Programs that take over the keyboard, such
 as keyd, also take the G key.
 
+### Fan curves
+
+As soon as ufo controls the fans, each one either has the boost you set or follows its curve. Draw
+the curves under **Live control → Fan curves**, or with `ufoctl curve set 1 60=0% 75=20% 85=40%`.
+To use them on every fan, turn on **Use ufo's fan curves** (`ufoctl set --thermal custom`). Near the
+watchdog threshold the fans run at full boost whatever the curve says, and when ufod stops, the
+firmware takes over again.
+
 ### Building the packages
 
 To build the packages yourself, run `packaging/build.sh`; they land in `target/packages/`.
@@ -85,7 +93,7 @@ sudo install -Dm755 target/release/ufod   /usr/local/bin/ufod
 sudo install -Dm755 target/release/ufoctl /usr/local/bin/ufoctl
 sudo install -Dm644 packaging/systemd/ufod.service /etc/systemd/system/ufod.service
 sudo mkdir -p /etc/systemd/system/ufod.service.d
-printf '[Service]\nExecStart=\nExecStart=/usr/local/bin/ufod\n' \
+printf '[Service]\nExecStart=\nExecStart=/usr/local/bin/ufod\nExecStopPost=\nExecStopPost=-/usr/local/bin/ufod --release-fans\n' \
   | sudo tee /etc/systemd/system/ufod.service.d/local.conf
 sudo install -Dm644 packaging/polkit/io.github.lucastelso.Ufo1.conf \
   /etc/dbus-1/system.d/io.github.lucastelso.Ufo1.conf
@@ -272,7 +280,24 @@ ufoctl events --since 5m
 
 Expected: `performance` after the first press, and the manual settings back after the second.
 
-### 6.9 System
+### 6.9 Fan curves
+
+```sh
+ufoctl set --thermal custom
+ufoctl curve show
+stress-ng --cpu 0 --timeout 120s &            # the fans speed up with the temperature
+ufoctl telemetry tail --count 180
+sudo systemctl kill -s KILL ufod; sleep 1.5; cat /sys/class/platform-profile/*/profile
+sleep 5; ufoctl status
+journalctl -u ufod --since -1min
+ufoctl set --auto
+```
+
+Expected: boost and RPM rise with the CPU temperature and come down slowly afterwards. After the
+kill the journal says that the firmware controls the fans again, and the restarted ufod takes the
+mode up once more.
+
+### 6.10 System
 
 ```sh
 systemd-analyze security ufod.service

@@ -9,6 +9,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Fan curves.** While ufo controls the fans, the ones without a boost of their own follow a curve
+  of the CPU or GPU temperature. Draw it by dragging points in Live control, or with
+  `ufoctl curve`. Near the watchdog threshold the fans always run at full boost.
+- When ufod stops or crashes while it controls the fans, they return to the firmware.
+- D-Bus: `GetFanCurves` and `SetFanCurve`.
+
+### Changed
+
+- The fan sliders say who is in control at 0: the firmware or the curve.
+
+### Fixed
+
+- With a boost on one fan only, the other one stayed at a low fixed speed, at least up to 54 °C,
+  although the app called it automatic. It now follows its curve.
+
 ## [0.5.0] - 2026-12-13
 
 ### Added
