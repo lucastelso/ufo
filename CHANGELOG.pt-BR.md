@@ -9,6 +9,8 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
 ### Adicionado
 
 - **A tecla G alterna o G-Mode.** Apertar de novo traz de volta os ajustes de antes. Uma chave em
@@ -192,7 +194,8 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   lugar) apareciam como `inactive`; o ufod, o `ufoctl doctor` e a interface agora os mostram como
   não instalados. O `AgentDto` ganhou o campo `installed`.
 
-[Unreleased]: https://github.com/lucastelso/ufo/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/lucastelso/ufo/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/lucastelso/ufo/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/lucastelso/ufo/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/lucastelso/ufo/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/lucastelso/ufo/compare/v0.1.0...v0.2.0
