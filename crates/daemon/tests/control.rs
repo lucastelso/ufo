@@ -882,3 +882,47 @@ async fn fan_estimates_cover_the_whole_slider() {
         assert_eq!(estimate.rpm[20], Some(5000));
     }
 }
+
+#[tokio::test]
+async fn leaving_g_mode_returns_to_the_settings_from_before() {
+    let (h, _state) = fresh(Options::default()).await;
+    let manager = h.manager().await;
+    let active = async || manager.get_state().await.unwrap().active_profile.unwrap();
+
+    manager.set_manual(&live_fans(128), 0).await.unwrap();
+    manager.toggle_gmode().await.unwrap();
+    assert_eq!(thermal(&h.mock), ThermalProfile::Performance);
+    manager.toggle_gmode().await.unwrap();
+    assert_eq!(fan_boost(&h.mock), vec![128, 128]);
+    assert_eq!(active().await.spec, live_fans(128));
+
+    // The desktop slider moves G-Mode away; ufo still calls the active profile "performance".
+    manager.apply_profile("performance").await.unwrap();
+    another_program_selects(&h, ThermalProfile::Quiet).await;
+    manager.toggle_gmode().await.unwrap();
+    assert_eq!(thermal(&h.mock), ThermalProfile::Performance);
+    manager.toggle_gmode().await.unwrap();
+    assert_eq!(thermal(&h.mock), ThermalProfile::Quiet);
+}
+
+#[tokio::test]
+async fn leaving_g_mode_falls_back_to_balanced() {
+    let (h, _state) = fresh(Options::default()).await;
+    let manager = h.manager().await;
+    manager
+        .save_profile("frio", &cpu(35.0, 45.0))
+        .await
+        .unwrap();
+    let id = manager.try_profile("frio", 30).await.unwrap();
+    manager.confirm_experiment(&id).await.unwrap();
+    h.mock
+        .with_state(|s| s.thermal_profile = ThermalProfile::Quiet);
+    manager.toggle_gmode().await.unwrap();
+    manager.delete_profile("frio").await.unwrap();
+    manager.toggle_gmode().await.unwrap();
+    assert_eq!(
+        thermal(&h.mock),
+        ThermalProfile::Balanced,
+        "the profile from before is gone"
+    );
+}

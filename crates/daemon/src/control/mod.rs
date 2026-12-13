@@ -100,7 +100,8 @@ pub(crate) struct Control {
     last_power_source: Option<PowerSource>,
     ceilings: FirmwareCeilings,
     baseline: Option<KnobSnapshot>,
-    gmode_return: Option<ProfileName>,
+    /// Where turning G-Mode off goes, until the user chooses something else.
+    gmode_return: Option<Active>,
     fan_learner: FanLearner,
     rate: RateLimiter,
     reported_contended: BTreeSet<Knob>,
@@ -158,6 +159,10 @@ impl Control {
             reported_contended: BTreeSet::new(),
             cooldown_until: None,
         })
+    }
+
+    pub(crate) fn settings(&self) -> DaemonSettings {
+        self.settings
     }
 
     /// Settings being enforced: the experiment's while one runs, otherwise the active ones.
@@ -323,6 +328,7 @@ impl Control {
     /// whenever the settings are dropped, never for changes made by other programs.
     fn store_last_mode(&mut self) {
         self.restored = false;
+        self.gmode_return = None;
         let path = self.files.last_mode();
         let mode = self.active.as_ref().map(|active| match &active.name {
             Some(profile) => LastMode::Profile {

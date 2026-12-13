@@ -86,8 +86,8 @@ impl Inner {
         Ok(())
     }
 
-    /// G-Mode is the firmware `performance` profile; toggling it off returns to the profile
-    /// that was active before, or `balanced`.
+    /// G-Mode is the firmware `performance` profile; turning it off returns to the settings that
+    /// were active before, or to `balanced`.
     pub(crate) async fn toggle_gmode(&self) -> Result<(), UfoError> {
         let mut ctl = self.control.lock().await;
         self.admit(&mut ctl)?;
@@ -97,22 +97,55 @@ impl Inner {
             .await
             .map_err(hardware_error)?
             .thermal_profile;
-        let performance = ProfileName::new(ThermalProfile::Performance.as_kernel_str())
-            .map_err(|e| UfoError::Internal(e.to_string()))?;
-        let target = if current == Some(ThermalProfile::Performance) {
-            match ctl.gmode_return.take() {
-                Some(previous) => previous,
-                None => ProfileName::new(ThermalProfile::Balanced.as_kernel_str())
-                    .map_err(|e| UfoError::Internal(e.to_string()))?,
-            }
+        if current == Some(ThermalProfile::Performance) {
+            self.leave_gmode(&mut ctl).await?;
         } else {
-            ctl.gmode_return = ctl.active.as_ref().and_then(|a| a.name.clone());
-            performance
-        };
-        self.apply_profile_locked(&mut ctl, &target).await?;
+            let before = match &ctl.active {
+                Some(active) if !active.spec.is_firmware_only() => Some(active.clone()),
+                // The desktop slider may have moved it away from the profile ufo applied.
+                _ => current.map(firmware_mode).transpose()?,
+            };
+            let performance = builtin_name(ThermalProfile::Performance)?;
+            self.apply_profile_locked(&mut ctl, &performance).await?;
+            ctl.gmode_return = before;
+        }
         drop(ctl);
         self.refresh_state().await;
         Ok(())
+    }
+
+    async fn leave_gmode(&self, ctl: &mut Control) -> Result<(), UfoError> {
+        if let Some(before) = ctl.gmode_return.clone() {
+            let returned = match &before.name {
+                Some(name) => self.apply_profile_locked(ctl, name).await,
+                None => self.reapply_manual_locked(ctl, &before.spec).await,
+            };
+            match returned {
+                // Nothing was tried yet: the same request works once the experiment ends.
+                Ok(()) | Err(UfoError::Busy(_)) => return returned,
+                Err(error) => {
+                    tracing::warn!("settings from before G-Mode not applied: {error}");
+                }
+            }
+        }
+        let balanced = builtin_name(ThermalProfile::Balanced)?;
+        self.apply_profile_locked(ctl, &balanced).await
+    }
+
+    /// Puts back manual settings the user had kept, checked again against the limits.
+    async fn reapply_manual_locked(
+        &self,
+        ctl: &mut Control,
+        spec: &ProfileSpec,
+    ) -> Result<(), UfoError> {
+        if ctl.experiment.is_some() {
+            return Err(UfoError::Busy(
+                "an experiment is running; confirm or revert it first".to_owned(),
+            ));
+        }
+        let caps = self.capabilities_or_error().await?;
+        let spec = ctl.validate(spec, &caps)?;
+        self.apply_manual_locked(ctl, spec).await
     }
 
     pub(crate) async fn restore_firmware_defaults(&self) -> Result<(), UfoError> {
@@ -481,11 +514,46 @@ impl Inner {
         self.admit(&mut ctl)?;
         let settings = DaemonSettings {
             remember_mode: value,
+            ..ctl.settings
         };
-        persist::write_json(&ctl.files.settings(), &settings)
-            .map_err(|e| UfoError::Internal(format!("{e:#}")))?;
-        ctl.settings = settings;
+        ctl.change_settings(settings)?;
         tracing::info!("remember my mode: {}", if value { "on" } else { "off" });
         Ok(())
     }
+
+    pub(crate) async fn set_g_key(&self, value: bool) -> Result<(), UfoError> {
+        let mut ctl = self.control.lock().await;
+        // Needs no `admit`: it changes nothing in the hardware.
+        let settings = DaemonSettings {
+            g_key: value,
+            ..ctl.settings
+        };
+        ctl.change_settings(settings)?;
+        self.g_key.set_enabled(value);
+        tracing::info!("G key: {}", if value { "on" } else { "off" });
+        Ok(())
+    }
+}
+
+impl Control {
+    fn change_settings(&mut self, settings: DaemonSettings) -> Result<(), UfoError> {
+        persist::write_json(&self.files.settings(), &settings)
+            .map_err(|e| UfoError::Internal(format!("{e:#}")))?;
+        self.settings = settings;
+        Ok(())
+    }
+}
+
+fn builtin_name(profile: ThermalProfile) -> Result<ProfileName, UfoError> {
+    ProfileName::new(profile.as_kernel_str()).map_err(|e| UfoError::Internal(e.to_string()))
+}
+
+fn firmware_mode(profile: ThermalProfile) -> Result<Active, UfoError> {
+    Ok(Active {
+        name: Some(builtin_name(profile)?),
+        spec: ProfileSpec {
+            thermal_profile: Some(profile),
+            ..ProfileSpec::default()
+        },
+    })
 }

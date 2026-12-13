@@ -85,11 +85,22 @@ pub enum LastMode {
 }
 
 /// Choices about the daemon itself, changed over D-Bus.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct DaemonSettings {
     /// Restore the last mode at boot even when it is not a boot-validated profile.
-    #[serde(default)]
     pub remember_mode: bool,
+    /// Toggle G-Mode with the G key.
+    pub g_key: bool,
+}
+
+impl Default for DaemonSettings {
+    fn default() -> Self {
+        Self {
+            remember_mode: false,
+            g_key: true,
+        }
+    }
 }
 
 /// Highest CPU limits the firmware itself programmed, per BIOS version (ADR-005).
@@ -195,6 +206,20 @@ mod tests {
         };
         write_json(&path, &manual).unwrap();
         assert_eq!(read_json::<LastMode>(&path).unwrap(), Some(manual));
+    }
+
+    #[test]
+    fn settings_from_0_4_0_keep_the_g_key_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = StateFiles::new(dir.path()).settings();
+        fs::write(&path, r#"{"remember_mode": true}"#).unwrap();
+        assert_eq!(
+            read_json::<DaemonSettings>(&path).unwrap(),
+            Some(DaemonSettings {
+                remember_mode: true,
+                g_key: true
+            })
+        );
     }
 
     #[test]
