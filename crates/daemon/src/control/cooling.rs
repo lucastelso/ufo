@@ -33,16 +33,10 @@ impl Control {
     /// Where the fans go without ufod: the firmware profile of the boot.
     fn firmware_cooling(&self) -> KnobSnapshot {
         let baseline = self.baseline.clone().unwrap_or_default();
-        match baseline.thermal_profile {
-            Some(profile) if profile != ThermalProfile::Custom => KnobSnapshot {
-                thermal_profile: Some(profile),
-                fan_boost: baseline.fan_boost,
-                ..KnobSnapshot::default()
-            },
-            _ => KnobSnapshot {
-                thermal_profile: Some(ThermalProfile::Balanced),
-                ..KnobSnapshot::default()
-            },
+        KnobSnapshot {
+            thermal_profile: baseline.thermal_profile.or(Some(ThermalProfile::Balanced)),
+            fan_boost: baseline.fan_boost,
+            ..KnobSnapshot::default()
         }
     }
 

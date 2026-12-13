@@ -95,7 +95,7 @@ impl Inner {
         let path = ctl.files.baseline();
         match persist::read_json::<Baseline>(&path) {
             Ok(Some(baseline)) if baseline.boot_id == ctl.boot_id => {
-                ctl.baseline = Some(baseline.snapshot);
+                ctl.baseline = Some(without_custom(baseline.snapshot));
                 return;
             }
             Ok(_) => {}
@@ -103,6 +103,7 @@ impl Inner {
         }
         match self.hardware.capture_all().await {
             Ok(snapshot) => {
+                let snapshot = without_custom(snapshot);
                 let record = Baseline {
                     boot_id: ctl.boot_id.clone(),
                     snapshot: snapshot.clone(),
@@ -272,6 +273,16 @@ impl Inner {
         )
         .await;
     }
+}
+
+/// `custom` is never the firmware's own choice: some program, perhaps an earlier ufod, left it
+/// there. Going back to it would leave the fans to nobody.
+fn without_custom(mut snapshot: KnobSnapshot) -> KnobSnapshot {
+    if snapshot.thermal_profile == Some(ThermalProfile::Custom) {
+        snapshot.thermal_profile = Some(ThermalProfile::Balanced);
+        snapshot.fan_boost.clear();
+    }
+    snapshot
 }
 
 fn mode_label(profile: Option<&ProfileName>) -> String {
