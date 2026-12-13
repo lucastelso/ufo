@@ -19,6 +19,9 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- Reiniciar o ufod, como faz a atualização do pacote, deixava ajustes manuais e perfis confirmados
+  no hardware sem reconciliação nem watchdog térmico. Agora o ufod os reassume, ou volta aos
+  valores do firmware se não puder.
 - Sair do G-Mode ia para `balanced` quando havia ajustes manuais ativos antes; agora eles voltam.
 - Depois que o controle de energia do desktop tirava o computador do G-Mode, ligar e desligar o
   G-Mode podia deixá-lo ligado.

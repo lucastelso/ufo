@@ -119,10 +119,15 @@ impl Inner {
                 return;
             }
         };
-        let mode = persist::read_json::<LastMode>(&ctl.files.last_mode()).unwrap_or_else(|error| {
-            tracing::warn!("last mode ignored: {error:#}");
-            None
-        });
+        let record =
+            persist::read_json::<LastModeRecord>(&ctl.files.last_mode()).unwrap_or_else(|error| {
+                tracing::warn!("last mode ignored: {error:#}");
+                None
+            });
+        let in_force = record
+            .as_ref()
+            .is_some_and(|r| r.boot_id.as_deref() == Some(ctl.boot_id.as_str()));
+        let mode = record.map(|r| r.mode);
         let profile = match &mode {
             Some(LastMode::Profile { profile }) => {
                 ctl.profiles.get(profile, &caps).map(|(profile, _)| profile)
@@ -144,13 +149,26 @@ impl Inner {
             ctl.settings.remember_mode,
             sentinel.as_ref(),
             &ctl.boot_id,
+            in_force,
             observe_only,
         );
         match decision {
             BootDecision::Restore => {
                 let Some(mode) = mode else { return };
-                self.restore_mode(ctl, mode, sentinel_path, &caps).await;
+                if self.restore_mode(ctl, mode, sentinel_path, &caps).await {
+                    // Applying reset the reconciler, so the hold starts only now.
+                    ctl.restored = true;
+                    let until = Instant::now() + ctl.startup_hold;
+                    ctl.reconciler.hold_profile_until(until);
+                }
             }
+            BootDecision::Resume => {
+                let Some(mode) = mode else { return };
+                if !self.restore_mode(ctl, mode, sentinel_path, &caps).await {
+                    self.release_after_restart(ctl).await;
+                }
+            }
+            BootDecision::Release => self.release_after_restart(ctl).await,
             BootDecision::SkipPreviousBootFailed(name) => {
                 let _ = persist::remove(&sentinel_path);
                 // Without this, the next boot would try the same mode again.
@@ -184,7 +202,7 @@ impl Inner {
         mode: LastMode,
         sentinel_path: PathBuf,
         caps: &Capabilities,
-    ) {
+    ) -> bool {
         let name = match &mode {
             LastMode::Profile { profile } => Some(profile.clone()),
             LastMode::Manual { .. } => None,
@@ -196,7 +214,7 @@ impl Inner {
         };
         if let Err(error) = persist::write_json(&sentinel_path, &sentinel) {
             tracing::warn!("boot sentinel not written, skipping restore: {error:#}");
-            return;
+            return false;
         }
         let result = match mode {
             LastMode::Profile { profile } => self.apply_profile_locked(ctl, &profile).await,
@@ -212,12 +230,8 @@ impl Inner {
         self.record_event(EventKind::BootRestore, detail).await;
         if result.is_err() {
             let _ = persist::remove(&sentinel_path);
-            return;
+            return false;
         }
-        // Applying reset the reconciler, so the hold starts only now.
-        ctl.restored = true;
-        let until = Instant::now() + ctl.startup_hold;
-        ctl.reconciler.hold_profile_until(until);
         let boot_id = ctl.boot_id.clone();
         tokio::spawn(async move {
             tokio::time::sleep(BOOT_STABILIZATION).await;
@@ -229,6 +243,29 @@ impl Inner {
                 tracing::info!("boot restore considered stable");
             }
         });
+        true
+    }
+
+    /// The settings of the previous ufod are still programmed but cannot be taken up again.
+    async fn release_after_restart(&self, ctl: &mut Control) {
+        let Some(baseline) = ctl.baseline.clone() else {
+            return;
+        };
+        match self.hardware.restore(baseline, ctl.settle).await {
+            Ok(failures) => {
+                for failure in failures {
+                    tracing::warn!("firmware value not restored: {failure}");
+                }
+            }
+            Err(error) => tracing::warn!("firmware values not restored: {error:#}"),
+        }
+        ctl.store_last_mode();
+        self.record_event(
+            EventKind::ProfileApplied,
+            "firmware values restored: the settings from before the restart of ufod are gone"
+                .to_owned(),
+        )
+        .await;
     }
 }
 
