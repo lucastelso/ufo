@@ -11,7 +11,7 @@ use ufo_daemon::actor::HardwareHandle;
 use ufo_daemon::agents::AgentDetector;
 use ufo_daemon::authz::Authorizer;
 use ufo_daemon::config::load_policy;
-use ufo_daemon::control::ControlConfig;
+use ufo_daemon::control::{ControlConfig, release_fans};
 use ufo_daemon::gkey::{self, InternalKeyboard};
 use ufo_daemon::persist::{StateFiles, read_boot_id};
 use ufo_daemon::status::Status;
@@ -55,11 +55,24 @@ struct Args {
     /// Do not load the NVIDIA management library.
     #[arg(long)]
     no_nvml: bool,
+    /// Return the fans to the firmware if a stopped ufod left them in the custom profile, and
+    /// exit. systemd runs this after ufod ends.
+    #[arg(long)]
+    release_fans: bool,
 }
 
 fn main() -> ExitCode {
     let args = Args::parse();
     logging::init();
+    if args.release_fans {
+        return match release(&args) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                tracing::error!("{error:#}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -77,6 +90,20 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn release(args: &Args) -> anyhow::Result<()> {
+    let mut discovery = discover(&SysfsRoot::new(&args.sysfs_root));
+    let released = release_fans(
+        &StateFiles::new(&args.state_dir),
+        &read_boot_id(Path::new(BOOT_ID))?,
+        &mut discovery.hardware,
+        PROFILE_SETTLE,
+    )?;
+    if released {
+        tracing::info!("ufod is not running: the firmware controls the fans again");
+    }
+    Ok(())
 }
 
 async fn run(args: Args) -> anyhow::Result<()> {

@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use ufo_core::dbus::{
-    CapabilitiesDto, EventDto, FanEstimateDto, GKeyDto, LimitsDto, MetricDto, MetricValueDto,
-    ProfileDto, ProfileSpecDto, SampleDto, SeriesDto, StateDto,
+    CapabilitiesDto, CurvePointDto, EventDto, FanCurveDto, FanEstimateDto, GKeyDto, LimitsDto,
+    MetricDto, MetricValueDto, ProfileDto, ProfileSpecDto, SampleDto, SeriesDto, StateDto,
 };
 use ufo_core::profile::ProfileSpec;
 use ufo_telemetry::{Granularity, MetricKey, TelemetryError, Timestamp};
@@ -88,6 +88,24 @@ impl ManagerIface {
     /// Speed each fan is expected to reach at every 5 % of boost, from 0 to 100 %.
     async fn get_fan_estimates(&self) -> Result<Vec<FanEstimateDto>, UfoError> {
         self.inner.fan_estimates().await
+    }
+
+    /// Curve of every fan that takes a boost. In the `custom` profile, the ones without a boost
+    /// of their own follow it.
+    async fn get_fan_curves(&self) -> Vec<FanCurveDto> {
+        self.inner.fan_curves().await
+    }
+
+    /// Changes the curve of one fan; without points, back to the default curve.
+    async fn set_fan_curve(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        fan: u8,
+        sensor: String,
+        points: Vec<CurvePointDto>,
+    ) -> Result<(), UfoError> {
+        self.authorize(&header, Action::Tune).await?;
+        self.inner.set_fan_curve(fan, &sensor, &points).await
     }
 
     /// Applies a built-in or confirmed profile.

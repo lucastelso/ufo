@@ -19,6 +19,11 @@ impl Inner {
         ctl.watchdog =
             ThermalWatchdog::new(WatchdogConfig::from_policy(&ctl.policy.watchdog, cpu, gpu));
 
+        match self.hardware.capabilities().await {
+            Ok(caps) => ctl.fans = caps.fans,
+            Err(error) => tracing::warn!("no fans to drive: {error:#}"),
+        }
+
         self.recover_experiment(&mut ctl).await;
         self.load_baseline(&mut ctl).await;
         if let Some(limits) = ctl.baseline.as_ref().and_then(|b| b.cpu_limits) {

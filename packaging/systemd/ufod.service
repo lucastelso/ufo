@@ -12,6 +12,8 @@ Type=notify
 NotifyAccess=main
 BusName=io.github.lucastelso.Ufo1
 ExecStart=/usr/bin/ufod
+# However ufod ended, nobody would raise the fans with the temperature in the custom profile.
+ExecStopPost=-/usr/bin/ufod --release-fans
 Restart=on-failure
 RestartSec=2s
 # The daemon feeds the watchdog only while samples keep arriving, so a hardware call that hangs
