@@ -36,9 +36,12 @@ ReadWritePaths=-/sys/devices/platform
 ReadWritePaths=-/sys/devices/virtual/powercap/intel-rapl
 ReadWritePaths=-/sys/devices/system/cpu/intel_pstate
 
-# Devices: only the NVIDIA control nodes (major 195), for NVML.
+# Devices: the NVIDIA control nodes (major 195), for NVML, and the internal keyboard, for the G
+# key. ufod has the kernel hide every other key from it (ADR-013). Other input devices, external
+# keyboards included, stay out of reach.
 DevicePolicy=closed
 DeviceAllow=char-nvidia rw
+DeviceAllow=/dev/input/by-path/platform-i8042-serio-0-event-kbd r
 
 # No network: the system bus, the journal and sd_notify are Unix sockets.
 PrivateNetwork=yes

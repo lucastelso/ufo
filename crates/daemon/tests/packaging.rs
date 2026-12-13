@@ -86,6 +86,28 @@ fn activation_starts_the_hardened_unit() {
     }
 }
 
+/// The daemon looks for this code, and may open no input device but the internal keyboard.
+#[test]
+fn the_g_key_gets_its_code_and_its_device() {
+    let hwdb = packaging("udev/61-ufo-gkey.hwdb");
+    assert!(hwdb.contains(&format!(
+        "\n KEYBOARD_KEY_68=!{}\n",
+        ufo_hal::gkey::KEY_PERFORMANCE
+    )));
+    let unit = packaging("systemd/ufod.service");
+    let devices: Vec<&str> = unit
+        .lines()
+        .filter_map(|line| line.strip_prefix("DeviceAllow="))
+        .collect();
+    assert_eq!(
+        devices,
+        [
+            "char-nvidia rw",
+            "/dev/input/by-path/platform-i8042-serio-0-event-kbd r"
+        ]
+    );
+}
+
 /// Menus show the generic name under "ufo", the only hint of what the app is for.
 #[test]
 fn the_application_menu_names_the_supported_laptops() {
@@ -144,7 +166,7 @@ fn rpm_and_deb_ship_the_same_files() {
         .iter()
         .map(|bin| format!("target/release/{bin}"))
         .collect();
-    for dir in ["systemd", "polkit", "config", "desktop"] {
+    for dir in ["systemd", "polkit", "config", "desktop", "udev"] {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../packaging")
             .join(dir);

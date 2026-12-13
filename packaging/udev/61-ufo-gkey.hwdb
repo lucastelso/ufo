@@ -1,0 +1,8 @@
+# G key (Fn+F1 on some models) of Dell G-Series and Alienware laptops, for systemd before 258.
+# Newer versions have the same rule; older ones do not know the name "performance", so the code
+# is written as a number: 701 is KEY_PERFORMANCE. The "!" is there because the keyboard sends no
+# release for this key.
+
+evdev:atkbd:dmi:bvn*:bvr*:bd*:svnDell*:pn*:*
+evdev:atkbd:dmi:bvn*:bvr*:bd*:svnAlienware*:pn*:*
+ KEYBOARD_KEY_68=!701
