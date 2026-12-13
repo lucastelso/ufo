@@ -17,8 +17,8 @@ como voltar ao AWCC.
 | `ufo_<versão>_amd64.AppImage` | só a interface, em qualquer distribuição recente |
 
 ```sh
-sudo dnf install ./ufo-0.5.0-1.x86_64.rpm      # Fedora
-sudo apt install ./ufo_0.5.0-1_amd64.deb       # Debian, Ubuntu
+sudo dnf install ./ufo-0.6.0-1.x86_64.rpm      # Fedora
+sudo apt install ./ufo_0.6.0-1_amd64.deb       # Debian, Ubuntu
 ```
 
 O pacote habilita e inicia o `ufod`. Enquanto o `awccd` do AWCC roda, o ufod fica em
