@@ -16,6 +16,7 @@ nvml = ["dep:nvml-wrapper"]
 
 [dependencies]
 nvml-wrapper = { version = "0.13", optional = true }
+rustix = { version = "1", features = ["fs"] }
 serde = { version = "1", features = ["derive"] }
 tempfile = { version = "3", optional = true }
 tracing = "0.1"
