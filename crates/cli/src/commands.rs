@@ -7,10 +7,13 @@ use anyhow::Context;
 use futures_util::StreamExt;
 use serde_json::json;
 use tokio::sync::oneshot;
+use ufo_core::cooling::CurveSensor;
 use ufo_core::dbus::{MetricValueDto, ProfileSpecDto, SampleDto};
 use zbus::Connection;
 
-use crate::args::{Command, ExperimentAction, GmodeAction, ProfileAction, TelemetryAction, Toggle};
+use crate::args::{
+    Command, CurveAction, ExperimentAction, GmodeAction, ProfileAction, TelemetryAction, Toggle,
+};
 use crate::format;
 use crate::proxy::{ExperimentEndedStream, ManagerProxy, TelemetryProxy};
 use crate::spec::merge_manual;
@@ -153,6 +156,7 @@ pub async fn execute(
             manager.restore_firmware_defaults().await?;
             done(out, json, "firmware values restored")
         }
+        Command::Curve { action } => curve(action, &manager, json, out).await,
         Command::Profile { action } => profile(action, &manager, json, interaction, out).await,
         Command::Experiment { action } => {
             experiment(action, &manager, json, interaction, out).await
@@ -214,6 +218,51 @@ pub async fn execute(
         }
         Command::Telemetry { action } => telemetry(action, connection, json, out).await,
         Command::Doctor => anyhow::bail!("doctor runs without a daemon connection"),
+    }
+}
+
+async fn curve(
+    action: &CurveAction,
+    manager: &ManagerProxy<'_>,
+    json: bool,
+    out: &mut dyn Write,
+) -> anyhow::Result<bool> {
+    match action {
+        CurveAction::Show => {
+            let curves = manager.get_fan_curves().await?;
+            if json {
+                print_json(out, &curves)?;
+            } else {
+                write!(out, "{}", format::fan_curves(&curves))?;
+            }
+            Ok(true)
+        }
+        CurveAction::Set {
+            fan,
+            points,
+            sensor,
+        } => {
+            let sensor = match sensor {
+                Some(sensor) => CurveSensor::from(*sensor).as_str().to_owned(),
+                None => manager
+                    .get_fan_curves()
+                    .await?
+                    .into_iter()
+                    .find(|c| c.fan == *fan)
+                    .map(|c| c.sensor)
+                    .with_context(|| format!("no fan {fan} with a curve"))?,
+            };
+            manager.set_fan_curve(*fan, &sensor, points).await?;
+            done(out, json, &format!("fan {fan} has a new curve"))
+        }
+        CurveAction::Reset { fan } => {
+            manager.set_fan_curve(*fan, "", &[]).await?;
+            done(
+                out,
+                json,
+                &format!("fan {fan} is back at the default curve"),
+            )
+        }
     }
 }
 

@@ -281,6 +281,39 @@ async fn gmode_and_firmware_defaults() {
 }
 
 #[tokio::test]
+async fn fan_curves_are_shown_drawn_and_reset() {
+    let setup = setup(vec![]).await;
+    let show = async || output(&setup, &["curve", "show"]).await;
+    let default = show().await;
+    assert!(
+        default.contains("fan 2  follows gpu (default): 50 °C 0 %, 60 °C 10 %"),
+        "{default}"
+    );
+    output(&setup, &["curve", "set", "2", "40=10%", "80=50"]).await;
+    assert!(
+        show()
+            .await
+            .contains("fan 2  follows gpu (yours): 40 °C 10 %, 80 °C 50 %")
+    );
+    output(
+        &setup,
+        &["curve", "set", "2", "40=10", "80=50", "--sensor", "hottest"],
+    )
+    .await;
+    assert!(show().await.contains("fan 2  follows hottest"));
+    for bad in [["80=50", "40=10"], ["40=50", "80=10"], ["40=10", "80=warm"]] {
+        assert!(
+            ufoctl(&setup, &["curve", "set", "2", bad[0], bad[1]])
+                .await
+                .is_err(),
+            "{bad:?}"
+        );
+    }
+    output(&setup, &["curve", "reset", "2"]).await;
+    assert_eq!(show().await, default);
+}
+
+#[tokio::test]
 async fn the_g_key_can_be_turned_off() {
     let setup = setup(vec![]).await;
     assert_eq!(

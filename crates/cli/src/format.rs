@@ -6,8 +6,8 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use ufo_core::dbus::client::{daemon_error, is_daemon_missing};
 use ufo_core::dbus::{
-    CapabilitiesDto, EventDto, GKeyDto, LimitsDto, ProfileDto, ProfileSpecDto, RaplLimitsDto,
-    SampleDto, SeriesDto, StateDto,
+    CapabilitiesDto, EventDto, FanCurveDto, GKeyDto, LimitsDto, ProfileDto, ProfileSpecDto,
+    RaplLimitsDto, SampleDto, SeriesDto, StateDto,
 };
 use ufo_core::units::FanBoost;
 
@@ -17,6 +17,26 @@ pub fn watts(value: f64) -> String {
     } else {
         format!("{value:.1} W")
     }
+}
+
+pub fn fan_curves(curves: &[FanCurveDto]) -> String {
+    let mut out = String::new();
+    for curve in curves {
+        let points: Vec<String> = curve
+            .points
+            .iter()
+            .map(|p| format!("{} °C {} %", p.temperature_c, p.boost_percent))
+            .collect();
+        let origin = if curve.is_default { "default" } else { "yours" };
+        let _ = writeln!(
+            out,
+            "fan {}  follows {} ({origin}): {}",
+            curve.fan,
+            curve.sensor,
+            points.join(", ")
+        );
+    }
+    out
 }
 
 pub fn g_key(key: &GKeyDto) -> String {
