@@ -57,6 +57,18 @@ Without a tray, closing the window quits ufo, and the sidebar says so. After upg
 package, quit ufo from the tray and open it again: a copy that was already running stays on the
 old version.
 
+### G key
+
+Pressing the G key switches G-Mode on; pressing it again brings back the settings from before. Turn
+this off in **Profiles** or with `ufoctl gmode key off`.
+
+ufod reads the internal keyboard for this, but the kernel hides every other key from it, so it
+never sees what you type. `ufoctl gmode key` says whether it works. On Debian 13 and Ubuntu 24.04
+the key gets its code from a rule in the ufo package. Programs that take over the keyboard, such
+as keyd, also take the G key.
+
+### Building the packages
+
 To build the packages yourself, run `packaging/build.sh`; they land in `target/packages/`.
 
 ## 2. Install by hand (development)
@@ -248,7 +260,19 @@ ufoctl events --since 10m
 The desktop applies its own power mode at login. With a restored mode, ufod puts yours back and
 records an `external_override` event; afterwards the desktop slider works as usual.
 
-### 6.8 System
+### 6.8 G key
+
+```sh
+ufoctl set --fan 1=50%
+ufoctl gmode key                  # on: the G key toggles G-Mode
+# press G, wait 2 s, press it again
+ufoctl status
+ufoctl events --since 5m
+```
+
+Expected: `performance` after the first press, and the manual settings back after the second.
+
+### 6.9 System
 
 ```sh
 systemd-analyze security ufod.service

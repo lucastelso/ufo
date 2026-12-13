@@ -50,7 +50,7 @@ tests (workspace lint).
 | `/var/lib/ufo/baseline.json` | root, 0600 | firmware values captured before ufo's first write in the boot, + `boot_id` |
 | `/var/lib/ufo/last-profile.json` | root, 0600 | last profile or manual settings the user kept, candidate for boot restore |
 | `/var/lib/ufo/fan-curves.json` | root, 0600 | fan speeds measured per boost |
-| `/var/lib/ufo/settings.json` | root, 0600 | daemon choices: "remember my mode" |
+| `/var/lib/ufo/settings.json` | root, 0600 | daemon choices: "remember my mode" and the G key |
 | `/var/lib/ufo/experiment.json` | root, 0600 | snapshot of the running experiment + `boot_id` |
 | `/var/lib/ufo/boot-sentinel.json` | root, 0600 | boot restore sentinel |
 | `/usr/lib/systemd/system/ufod.service` | — | hardened unit |
@@ -265,13 +265,19 @@ All accepted on 2026-12-06.
 ### ADR-013 — G key with in-kernel filtering
 
 - **Decision:**
-  - An hwdb rule maps the G key scancode (104 on the AT keyboard) to a dedicated keycode.
-  - The daemon opens only the internal keyboard and applies `EVIOCSMASK` to receive only that
-    keycode. The filter lives in the kernel, so no other key ever reaches the process.
-  - 300 ms debounce.
-  - The feature can be disabled in the configuration.
+  - udev maps the G key scancode (104 on the AT keyboard) to `KEY_PERFORMANCE`. systemd 258 and
+    later ship that rule for every Dell and Alienware; the packages carry it for older versions.
+  - The daemon opens only the internal keyboard, found by its bus and by having that key, and
+    applies `EVIOCSMASK` twice: one mask lets key events through and drops scancodes, the other
+    lets `KEY_PERFORMANCE` through and drops the other keys. It then empties the queue, so
+    nothing typed between opening the device and filtering it is read either. Without the filter
+    the device is closed.
+  - A press toggles G-Mode without asking polkit: whoever presses it sits at the machine. 300 ms
+    debounce, and presses during the switch are dropped.
+  - On by default, as in AWCC. `SetGKey` turns it off, and then the keyboard is not even open.
 - **Consequences:** parity with AWCC without turning a root daemon into a potential keylogger.
-  Requires an input `DeviceAllow` in the unit and an `ioctl` with justified `unsafe`.
+  The unit allows that one keyboard, read-only. The `ioctl` calls in `ufo-hal` and the
+  registration of the descriptor in `ufo-daemon` are the only `unsafe` code of the daemon.
 
 ### ADR-014 — GUI in Tauri v2
 
@@ -406,6 +412,8 @@ All accepted on 2026-12-06.
 | `SetBootValidated(name: s, value: b)` | method | `…ufo.manage-profiles` |
 | `GetRememberMode() → b` | method | open |
 | `SetRememberMode(value: b)` | method | `…ufo.manage-profiles` |
+| `GetGKey() → (bbs)` | method | open: enabled, available, problem |
+| `SetGKey(value: b)` | method | `…ufo.manage-profiles` |
 | `StateChanged(State)` | signal | — |
 | `ExperimentStarted(id: s, deadline_ms: x)` / `ExperimentEnded(id: s, outcome: s, reason: s)` | signal | — |
 | `WatchdogTripped(sensor: s, temp_mc: i, sustained_s: u)` | signal | — |
