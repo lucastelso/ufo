@@ -71,6 +71,20 @@ export type FanEstimateDto = { fan: number,
  */
 rpm: Array<number | null>, };
 
+export type GKeyDto = { 
+/**
+ * The user wants it to toggle G-Mode.
+ */
+enabled: boolean, 
+/**
+ * The internal keyboard has one.
+ */
+available: boolean, 
+/**
+ * Why ufod cannot listen to it; empty when all is well.
+ */
+problem: string, };
+
 export type CpuPowerCapabilitiesDto = { msr: boolean, mmio: boolean, pl2: boolean, energy_counter: boolean, };
 
 export type GpuCapabilitiesDto = { name: string, power_limit_range: WattRangeDto | null, default_power_limit_w: number | null, max_graphics_clock_mhz: number | null, supports_locked_clocks: boolean, };

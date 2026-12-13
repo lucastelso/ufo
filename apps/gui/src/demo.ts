@@ -27,6 +27,7 @@ let manual: ProfileSpecDto | null = {
   ],
 };
 let remember = false;
+let gKey = true;
 
 function emit(event: string, payload: unknown): void {
   for (const handler of listeners.get(event) ?? []) handler(payload);
@@ -190,6 +191,10 @@ export const demo = {
       configure_tray: () => true,
       set_remember_mode: () => {
         remember = Boolean(args.value);
+      },
+      get_g_key: () => ({ enabled: gKey, available: true, problem: "" }),
+      set_g_key: () => {
+        gKey = Boolean(args.value);
       },
       toggle_gmode: () => {
         profile = profile === "performance" ? "balanced" : "performance";

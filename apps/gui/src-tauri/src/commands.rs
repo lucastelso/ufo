@@ -7,8 +7,8 @@ use std::sync::Arc;
 use tauri::{AppHandle, State};
 use ufo_core::dbus::client::{ManagerProxy, TelemetryProxy};
 use ufo_core::dbus::{
-    CapabilitiesDto, EventDto, FanEstimateDto, LimitsDto, ProfileDto, ProfileSpecDto, SampleDto,
-    SeriesDto, StateDto,
+    CapabilitiesDto, EventDto, FanEstimateDto, GKeyDto, LimitsDto, ProfileDto, ProfileSpecDto,
+    SampleDto, SeriesDto, StateDto,
 };
 
 use crate::bridge::{Bridge, DaemonStatus, ManualOutcome, UiError};
@@ -158,6 +158,16 @@ pub async fn get_remember_mode(bridge: Bridged<'_>) -> Result<bool> {
 #[tauri::command]
 pub async fn set_remember_mode(bridge: Bridged<'_>, value: bool) -> Result<()> {
     Ok(manager(&bridge).await?.set_remember_mode(value).await?)
+}
+
+#[tauri::command]
+pub async fn get_g_key(bridge: Bridged<'_>) -> Result<GKeyDto> {
+    Ok(manager(&bridge).await?.get_g_key().await?)
+}
+
+#[tauri::command]
+pub async fn set_g_key(bridge: Bridged<'_>, value: bool) -> Result<()> {
+    Ok(manager(&bridge).await?.set_g_key(value).await?)
 }
 
 #[tauri::command]
