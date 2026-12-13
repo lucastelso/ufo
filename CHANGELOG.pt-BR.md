@@ -25,6 +25,8 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 - Com reforço em só uma ventoinha, a outra ficava numa velocidade baixa e fixa, ao menos até 54 °C,
   embora o aplicativo a chamasse de automática. Agora ela segue a própria curva.
+- Se outro programa tivesse deixado as ventoinhas em modo manual antes de o ufod iniciar, voltar aos
+  valores do firmware voltava para isso. Agora volta para `balanced`.
 
 ## [0.5.0] - 2026-12-13
 

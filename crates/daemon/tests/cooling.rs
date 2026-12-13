@@ -243,3 +243,21 @@ async fn what_another_program_chose_is_left_alone() {
     assert!(h.mock.writes().is_empty());
     assert!(!release(&h, &StateFiles::new(dir.path()), BOOT_A));
 }
+
+#[tokio::test]
+async fn a_machine_found_in_custom_goes_back_to_balanced() {
+    let dir = tempfile::tempdir().unwrap();
+    let mock = MockHal::g15_5530();
+    mock.with_state(|s| s.thermal_profile = ThermalProfile::Custom);
+    let h = start(&mock, dir.path(), Options::default()).await;
+    let manager = h.manager().await;
+    manager.set_manual(&custom(&[(1, 51)]), 0).await.unwrap();
+    manager
+        .set_manual(&ProfileSpecDto::default(), 0)
+        .await
+        .unwrap();
+    assert_eq!(
+        mock.with_state(|s| s.thermal_profile),
+        ThermalProfile::Balanced
+    );
+}

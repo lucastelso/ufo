@@ -25,6 +25,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - With a boost on one fan only, the other one stayed at a low fixed speed, at least up to 54 °C,
   although the app called it automatic. It now follows its curve.
+- If another program had left the fans in manual mode before ufod started, going back to the
+  firmware values went back to that. It now goes to `balanced`.
 
 ## [0.5.0] - 2026-12-13
 
