@@ -119,7 +119,7 @@ The design, its decisions and the D-Bus contract are in
 ufoctl status                        # settings, readings, why changes may be refused
 ufoctl caps                          # hardware and the ranges a request must fit
 ufoctl doctor                        # common problems: AWCC, tuned, missing modules…
-ufoctl gmode toggle
+ufoctl gmode toggle                  # or press the G key
 ufoctl set --fan 1=50% --fan 2=50%   # live, like AWCC: applies at once
 ufoctl set --pl1 35 --pl2 45         # adds CPU limits to the fans
 ufoctl set --auto                    # everything back to the firmware

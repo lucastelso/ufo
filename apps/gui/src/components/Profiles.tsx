@@ -3,6 +3,7 @@ import { api } from "../api";
 import type { CapabilitiesDto, LimitsDto, ProfileDto, ProfileSpecDto, StateDto } from "../bindings";
 import { describeSpec, errorText, statusLabel } from "../format";
 import { t } from "../i18n";
+import { GKey } from "./GKey";
 import { Help } from "./Help";
 import { type Remember, RememberMode } from "./RememberMode";
 import { SettingsForm } from "./SettingsForm";
@@ -51,6 +52,7 @@ export function Profiles({ state, capabilities, limits, remember, onRemember, no
           {t(remember ? "profiles.flow.remember" : "profiles.flow", { seconds: timeout })} <Help topic="help.status" />
         </p>
         <RememberMode remember={remember} onRemember={onRemember} disabled={busy || state?.observe_only} />
+        <GKey notify={notify} />
         <table>
           <thead>
             <tr>

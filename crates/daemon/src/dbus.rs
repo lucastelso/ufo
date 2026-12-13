@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use ufo_core::dbus::{
-    CapabilitiesDto, EventDto, FanEstimateDto, LimitsDto, MetricDto, MetricValueDto, ProfileDto,
-    ProfileSpecDto, SampleDto, SeriesDto, StateDto,
+    CapabilitiesDto, EventDto, FanEstimateDto, GKeyDto, LimitsDto, MetricDto, MetricValueDto,
+    ProfileDto, ProfileSpecDto, SampleDto, SeriesDto, StateDto,
 };
 use ufo_core::profile::ProfileSpec;
 use ufo_telemetry::{Granularity, MetricKey, TelemetryError, Timestamp};
@@ -226,6 +226,22 @@ impl ManagerIface {
     ) -> Result<(), UfoError> {
         self.authorize(&header, Action::ManageProfiles).await?;
         self.inner.set_remember_mode(value).await
+    }
+
+    #[zbus(name = "GetGKey")]
+    async fn get_g_key(&self) -> (GKeyDto,) {
+        (self.inner.g_key.to_dto(),)
+    }
+
+    /// Whether the G key of the keyboard toggles G-Mode.
+    #[zbus(name = "SetGKey")]
+    async fn set_g_key(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        value: bool,
+    ) -> Result<(), UfoError> {
+        self.authorize(&header, Action::ManageProfiles).await?;
+        self.inner.set_g_key(value).await
     }
 
     #[zbus(signal)]

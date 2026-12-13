@@ -17,6 +17,7 @@ use crate::agents::AgentDetector;
 use crate::authz::Authorizer;
 use crate::control::{Control, ControlConfig, ControlView};
 use crate::dbus::{ManagerIface, TelemetryIface};
+use crate::gkey::GKeyState;
 use crate::notify;
 use crate::sampling::{sample_dto, to_sample};
 use crate::status::Status;
@@ -58,6 +59,7 @@ pub(crate) struct Inner {
     pub(crate) config: DaemonConfig,
     pub(crate) authorizer: Authorizer,
     pub(crate) control: tokio::sync::Mutex<Control>,
+    pub(crate) g_key: GKeyState,
     telemetry: Arc<Mutex<Telemetry>>,
     status: RwLock<Status>,
     view: Mutex<ControlView>,
@@ -179,6 +181,7 @@ impl Daemon {
             hardware: services.hardware,
             config,
             authorizer: services.authorizer,
+            g_key: GKeyState::new(control.settings().g_key),
             control: tokio::sync::Mutex::new(control),
             telemetry: Arc::new(Mutex::new(services.telemetry)),
             status: RwLock::new(services.status),
@@ -291,6 +294,18 @@ impl Daemon {
             }
         }
         self.inner.publish_state().await;
+    }
+
+    pub(crate) fn g_key(&self) -> &GKeyState {
+        &self.inner.g_key
+    }
+
+    /// The G key was pressed. Whoever presses it sits at the machine, so polkit is not asked.
+    pub(crate) async fn on_g_key(&self) {
+        match self.inner.toggle_gmode().await {
+            Ok(()) => tracing::info!("G-Mode toggled with the G key"),
+            Err(error) => tracing::warn!("G key ignored: {error}"),
+        }
     }
 
     /// A desktop session started; see [`Inner::on_user_session`].

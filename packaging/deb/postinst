@@ -5,6 +5,9 @@ if [ "$1" = "configure" ] && [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
     # Picks up the bus policy for io.github.lucastelso.Ufo1.
     systemctl reload dbus.service 2>/dev/null || true
+    # Gives the G key its code without a restart.
+    systemd-hwdb update || true
+    udevadm trigger --action=change --subsystem-match=input --sysname-match='event*' || true
     if [ -z "$2" ]; then
         systemctl enable --now ufod.service || true
     else

@@ -6,8 +6,8 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use ufo_core::dbus::client::{daemon_error, is_daemon_missing};
 use ufo_core::dbus::{
-    CapabilitiesDto, EventDto, LimitsDto, ProfileDto, ProfileSpecDto, RaplLimitsDto, SampleDto,
-    SeriesDto, StateDto,
+    CapabilitiesDto, EventDto, GKeyDto, LimitsDto, ProfileDto, ProfileSpecDto, RaplLimitsDto,
+    SampleDto, SeriesDto, StateDto,
 };
 use ufo_core::units::FanBoost;
 
@@ -16,6 +16,15 @@ pub fn watts(value: f64) -> String {
         format!("{value:.0} W")
     } else {
         format!("{value:.1} W")
+    }
+}
+
+pub fn g_key(key: &GKeyDto) -> String {
+    match (key.enabled, key.available, key.problem.as_str()) {
+        (_, false, _) => "this machine has no G key".to_owned(),
+        (false, true, _) => "off: the G key does nothing in ufo".to_owned(),
+        (true, true, "") => "on: the G key toggles G-Mode".to_owned(),
+        (true, true, problem) => format!("on, but not working: {problem}"),
     }
 }
 

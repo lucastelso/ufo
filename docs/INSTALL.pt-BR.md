@@ -57,6 +57,18 @@ gnome-extensions enable appindicatorsupport@rgcjonas.gmail.com
 Sem bandeja, fechar a janela encerra o ufo, e a barra lateral avisa. Depois de atualizar o pacote,
 saia do ufo pela bandeja e abra de novo: uma cópia que já estava aberta continua na versão antiga.
 
+### Tecla G
+
+Apertar a tecla G liga o G-Mode; apertar de novo traz de volta os ajustes de antes. Para desativar,
+use a página **Perfis** ou `ufoctl gmode key off`.
+
+Para isso o ufod lê o teclado interno, mas o kernel esconde dele todas as outras teclas, então ele
+nunca vê o que você digita. `ufoctl gmode key` diz se está funcionando. No Debian 13 e no Ubuntu
+24.04, a tecla recebe seu código de uma regra do pacote do ufo. Programas que tomam o teclado para
+si, como o keyd, ficam também com a tecla G.
+
+### Gerar os pacotes
+
 Para gerar os pacotes você mesmo, rode `packaging/build.sh`; eles ficam em `target/packages/`.
 
 ## 2. Instalar à mão (desenvolvimento)
@@ -251,7 +263,19 @@ O ambiente gráfico aplica o próprio modo de energia no login. Com um modo rest
 devolve o seu e registra um evento `external_override`; depois disso o controle de energia do
 ambiente funciona como sempre.
 
-### 6.8 Sistema
+### 6.8 Tecla G
+
+```sh
+ufoctl set --fan 1=50%
+ufoctl gmode key                  # on: the G key toggles G-Mode
+# aperte G, espere 2 s, aperte de novo
+ufoctl status
+ufoctl events --since 5m
+```
+
+Esperado: `performance` depois do primeiro toque, e os ajustes manuais de volta depois do segundo.
+
+### 6.9 Sistema
 
 ```sh
 systemd-analyze security ufod.service

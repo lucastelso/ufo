@@ -10,6 +10,7 @@ use clap::Parser;
 use ufo_cli::args::Cli;
 use ufo_cli::commands::{Interaction, execute};
 use ufo_cli::{doctor, format};
+use ufo_core::dbus::GKeyDto;
 use ufo_core::safety::SafetyPolicy;
 use ufo_daemon::actor::HardwareHandle;
 use ufo_daemon::agents::{AgentDetector, AgentStatus};
@@ -277,6 +278,33 @@ async fn gmode_and_firmware_defaults() {
     );
     assert_eq!(output(&setup, &["gmode", "toggle"]).await, "G-Mode on\n");
     output(&setup, &["restore-defaults"]).await;
+}
+
+#[tokio::test]
+async fn the_g_key_can_be_turned_off() {
+    let setup = setup(vec![]).await;
+    assert_eq!(
+        output(&setup, &["gmode", "key"]).await,
+        "this machine has no G key\n",
+        "nothing watches a keyboard in this test"
+    );
+    output(&setup, &["gmode", "key", "off"]).await;
+    let json: serde_json::Value =
+        serde_json::from_str(&output(&setup, &["--json", "gmode", "key"]).await).unwrap();
+    assert_eq!(json["enabled"], false);
+    output(&setup, &["gmode", "key", "on"]).await;
+
+    let key = |enabled, problem: &str| GKeyDto {
+        enabled,
+        available: true,
+        problem: problem.to_owned(),
+    };
+    assert!(format::g_key(&key(true, "")).starts_with("on: "));
+    assert!(format::g_key(&key(false, "")).starts_with("off: "));
+    assert_eq!(
+        format::g_key(&key(true, "permission denied")),
+        "on, but not working: permission denied"
+    );
 }
 
 #[tokio::test]

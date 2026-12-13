@@ -121,7 +121,7 @@ O `ufoctl` roda como seu usuário; o ufod consulta o polkit quando uma mudança 
 ufoctl status                        # ajustes, leituras e por que mudanças podem ser recusadas
 ufoctl caps                          # hardware e as faixas que um pedido precisa respeitar
 ufoctl doctor                        # problemas comuns: AWCC, tuned, módulos faltando…
-ufoctl gmode toggle
+ufoctl gmode toggle                  # ou aperte a tecla G
 ufoctl set --fan 1=50% --fan 2=50%   # ao vivo, como no AWCC: aplica na hora
 ufoctl set --pl1 35 --pl2 45         # soma limites de CPU às ventoinhas
 ufoctl set --auto                    # tudo de volta ao firmware

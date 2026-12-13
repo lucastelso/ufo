@@ -409,8 +409,16 @@ sudo evtest      # pick "Dell WMI hotkeys" and press G again
 udevadm info /dev/input/by-path/platform-i8042-serio-0-event-kbd | grep -E 'KEYBOARD_KEY|ID_INPUT_KEY'
 ```
 
-**Result:** _to be filled in_ — does the G key emit only `MSC_SCAN 0x68` or also an `EV_KEY`
-(which code)? Does "Dell WMI hotkeys" emit anything? Is there already an hwdb mapping?
+**Result (2026-12-13, read without root from `udevadm` and `/proc/bus/input/devices`):** there is
+already a mapping. `60-keyboard.hwdb` of systemd 258 and later gives scancode 0x68 the code
+`KEY_PERFORMANCE` (701) on every Dell, and the key bitmap of "AT Translated Set 2 keyboard" has
+bit 701 set, so the kernel accepted it. The G key therefore arrives as an ordinary `EV_KEY`.
+Still open: whether "Dell WMI hotkeys" also emits something.
+
+The filter of `ufo-hal` was checked on the same day in a virtual machine with the kernel of this
+laptop (7.3.8) and an emulated i8042 keyboard. With the letters `s e n h a`, the key mapped to 701
+and `1` typed in that order, an ordinary reader received every key and scancode, and the filtered
+descriptor received only the press and release of 701.
 
 ### E7 — Turbo Boost versus tuned
 

@@ -62,6 +62,8 @@ pub fn run(webkit_workaround: bool) -> ExitCode {
             commands::set_boot_validated,
             commands::get_remember_mode,
             commands::set_remember_mode,
+            commands::get_g_key,
+            commands::set_g_key,
             commands::recent,
             commands::query,
             commands::events,

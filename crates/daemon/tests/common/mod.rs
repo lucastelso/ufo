@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use ufo_core::boot::STARTUP_HOLD;
 use ufo_core::dbus::{
-    CapabilitiesDto, EventDto, FanEstimateDto, LimitsDto, MetricDto, MetricValueDto, ProfileDto,
-    ProfileSpecDto, SampleDto, SeriesDto, StateDto,
+    CapabilitiesDto, EventDto, FanEstimateDto, GKeyDto, LimitsDto, MetricDto, MetricValueDto,
+    ProfileDto, ProfileSpecDto, SampleDto, SeriesDto, StateDto,
 };
 use ufo_core::safety::SafetyPolicy;
 use ufo_daemon::actor::HardwareHandle;
@@ -53,6 +53,10 @@ pub trait Manager {
     fn set_boot_validated(&self, name: &str, value: bool) -> zbus::Result<()>;
     fn get_remember_mode(&self) -> zbus::Result<bool>;
     fn set_remember_mode(&self, value: bool) -> zbus::Result<()>;
+    #[zbus(name = "GetGKey")]
+    fn get_g_key(&self) -> zbus::Result<GKeyDto>;
+    #[zbus(name = "SetGKey")]
+    fn set_g_key(&self, value: bool) -> zbus::Result<()>;
 
     #[zbus(signal)]
     fn state_changed(&self, state: StateDto) -> zbus::Result<()>;

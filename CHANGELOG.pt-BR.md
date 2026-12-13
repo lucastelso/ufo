@@ -9,6 +9,20 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Adicionado
+
+- **A tecla G alterna o G-Mode.** Apertar de novo traz de volta os ajustes de antes. Uma chave em
+  Perfis e `ufoctl gmode key on|off` controlam isso. O kernel esconde do ufod todas as outras
+  teclas, então ele nunca vê o que você digita.
+- O `ufoctl doctor` confere a tecla G.
+- D-Bus: `GetGKey` e `SetGKey`.
+
+### Corrigido
+
+- Sair do G-Mode ia para `balanced` quando havia ajustes manuais ativos antes; agora eles voltam.
+- Depois que o controle de energia do desktop tirava o computador do G-Mode, ligar e desligar o
+  G-Mode podia deixá-lo ligado.
+
 ## [0.4.0] - 2026-12-12
 
 ### Adicionado

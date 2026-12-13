@@ -12,6 +12,7 @@ use ufo_daemon::agents::AgentDetector;
 use ufo_daemon::authz::Authorizer;
 use ufo_daemon::config::load_policy;
 use ufo_daemon::control::ControlConfig;
+use ufo_daemon::gkey::{self, InternalKeyboard};
 use ufo_daemon::persist::{StateFiles, read_boot_id};
 use ufo_daemon::status::Status;
 use ufo_daemon::{Daemon, DaemonConfig, Services, logging, logind, notify};
@@ -19,6 +20,7 @@ use ufo_hal::{SysfsRoot, discover};
 use ufo_telemetry::{Store, Telemetry};
 use zbus::Connection;
 
+const INPUT_DEVICES: &str = "/dev/input";
 const BOOT_ID: &str = "/proc/sys/kernel/random/boot_id";
 /// Delay after a platform-profile change before writing limits, in case the EC reprograms
 /// them; to be tuned with the phase 0b measurements (E1).
@@ -148,6 +150,11 @@ async fn run(args: Args) -> anyhow::Result<()> {
     if let Ok(system) = system {
         tokio::spawn(logind::watch(daemon.clone(), system));
     }
+    let keyboard = InternalKeyboard {
+        sysfs: SysfsRoot::new(&args.sysfs_root),
+        dev: PathBuf::from(INPUT_DEVICES),
+    };
+    tokio::spawn(gkey::watch(daemon.clone(), keyboard));
     connection
         .request_name(BUS_NAME)
         .await

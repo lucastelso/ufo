@@ -153,6 +153,18 @@ pub struct FanInfoDto {
     pub boost_writable: bool,
 }
 
+/// The G key of the keyboard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct GKeyDto {
+    /// The user wants it to toggle G-Mode.
+    pub enabled: bool,
+    /// The internal keyboard has one.
+    pub available: bool,
+    /// Why ufod cannot listen to it; empty when all is well.
+    pub problem: String,
+}
+
 /// Speed a fan is expected to reach, in the `custom` profile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]

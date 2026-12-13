@@ -50,7 +50,7 @@ de testes (lint do workspace).
 | `/var/lib/ufo/baseline.json` | root, 0600 | valores do firmware capturados antes da primeira escrita do ufo no boot, + `boot_id` |
 | `/var/lib/ufo/last-profile.json` | root, 0600 | último perfil ou ajuste manual que o usuário manteve, candidato à restauração no boot |
 | `/var/lib/ufo/fan-curves.json` | root, 0600 | rotações medidas das ventoinhas por boost |
-| `/var/lib/ufo/settings.json` | root, 0600 | escolhas do daemon: "lembrar meu modo" |
+| `/var/lib/ufo/settings.json` | root, 0600 | escolhas do daemon: "lembrar meu modo" e a tecla G |
 | `/var/lib/ufo/experiment.json` | root, 0600 | snapshot do experimento em andamento + `boot_id` |
 | `/var/lib/ufo/boot-sentinel.json` | root, 0600 | sentinela da restauração no boot |
 | `/usr/lib/systemd/system/ufod.service` | — | unit endurecida |
@@ -263,13 +263,20 @@ Todas aceitas em 2026-12-06.
 ### ADR-013 — Tecla G com filtro no kernel
 
 - **Decisão:**
-  - Uma regra hwdb mapeia o scancode da tecla G (104 no teclado AT) para um keycode dedicado.
-  - O daemon abre só o teclado interno e aplica `EVIOCSMASK` para receber apenas esse keycode. O
-    filtro fica no kernel, então nenhuma outra tecla chega ao processo.
-  - Debounce de 300 ms.
-  - Recurso desligável na configuração.
+  - O udev mapeia o scancode da tecla G (104 no teclado AT) para `KEY_PERFORMANCE`. O systemd 258
+    e os mais novos já trazem essa regra para todo Dell e Alienware; os pacotes a levam para as
+    versões antigas.
+  - O daemon abre só o teclado interno, encontrado pelo barramento e por ter essa tecla, e aplica
+    `EVIOCSMASK` duas vezes: uma máscara deixa passar eventos de tecla e descarta scancodes, a
+    outra deixa passar `KEY_PERFORMANCE` e descarta as demais teclas. Depois esvazia a fila, e
+    assim nada digitado entre abrir e filtrar o dispositivo é lido. Sem o filtro, o dispositivo é
+    fechado.
+  - Um toque alterna o G-Mode sem consultar o polkit: quem aperta está diante da máquina. Debounce
+    de 300 ms, e toques durante a troca são descartados.
+  - Ligado por padrão, como no AWCC. `SetGKey` desliga, e então o teclado nem fica aberto.
 - **Consequências:** paridade com o AWCC sem transformar um daemon root num keylogger em
-  potencial. Exige `DeviceAllow` de input na unit e um `ioctl` com `unsafe` justificado.
+  potencial. A unit libera só esse teclado, somente leitura. As chamadas `ioctl` no `ufo-hal` e o
+  registro do descritor no `ufo-daemon` são o único código `unsafe` do daemon.
 
 ### ADR-014 — GUI em Tauri v2
 
@@ -410,6 +417,8 @@ Todas aceitas em 2026-12-06.
 | `SetBootValidated(name: s, value: b)` | método | `…ufo.manage-profiles` |
 | `GetRememberMode() → b` | método | livre |
 | `SetRememberMode(value: b)` | método | `…ufo.manage-profiles` |
+| `GetGKey() → (bbs)` | método | aberto: ligada, disponível, problema |
+| `SetGKey(value: b)` | método | `…ufo.manage-profiles` |
 | `StateChanged(State)` | sinal | — |
 | `ExperimentStarted(id: s, deadline_ms: x)` / `ExperimentEnded(id: s, outcome: s, reason: s)` | sinal | — |
 | `WatchdogTripped(sensor: s, temp_mc: i, sustained_s: u)` | sinal | — |

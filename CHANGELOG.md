@@ -9,6 +9,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **The G key toggles G-Mode.** Pressing it again brings back the settings from before. A switch in
+  Profiles and `ufoctl gmode key on|off` control it. The kernel hides every other key from ufod,
+  so it never sees what you type.
+- `ufoctl doctor` checks the G key.
+- D-Bus: `GetGKey` and `SetGKey`.
+
+### Fixed
+
+- Leaving G-Mode went to `balanced` when manual settings were active before it; they now come back.
+- After the desktop's power slider had moved G-Mode away, switching G-Mode on and off could leave
+  it on.
+
 ## [0.4.0] - 2026-12-12
 
 ### Added

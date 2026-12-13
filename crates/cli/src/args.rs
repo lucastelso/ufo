@@ -98,8 +98,10 @@ pub enum Toggle {
 
 #[derive(Debug, Subcommand)]
 pub enum GmodeAction {
-    /// Switch G-Mode on, or back to the previous profile.
+    /// Switch G-Mode on, or back to the previous settings.
     Toggle,
+    /// Let the G key of the keyboard toggle G-Mode: on, off, or show the current choice.
+    Key { value: Option<Toggle> },
 }
 
 #[derive(Debug, Subcommand)]
