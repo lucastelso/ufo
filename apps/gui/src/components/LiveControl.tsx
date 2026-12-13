@@ -4,6 +4,7 @@ import type { CapabilitiesDto, FanEstimateDto, FanInfoDto, LimitsDto, ProfileSpe
 import { boostPercent, boostRaw, errorText, rpm, value, watts } from "../format";
 import { t } from "../i18n";
 import { Choice, Slider, Switch } from "./controls";
+import { FanCurves } from "./FanCurves";
 import { Help } from "./Help";
 import { type Remember, RememberMode } from "./RememberMode";
 
@@ -20,8 +21,10 @@ interface Props extends Remember {
 
 /** What the sliders show. Every knob is either set or left to the firmware (`null`/0 %). */
 interface Draft {
-  /** Boost in percent per fan; 0 hands the fan back to the firmware curve. */
+  /** Boost in percent per fan; 0 leaves the fan on automatic. */
   fans: Record<number, number>;
+  /** With every fan on automatic, ufo's curves drive them instead of the firmware. */
+  curves: boolean;
   cpu: { pl1: number; pl2: number } | null;
   gpuPower: number | null;
   gpuClockMax: number | null;
@@ -38,8 +41,11 @@ const FAN_STEP = 5;
 const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const CLOCK_MIN_MHZ = 300;
 
-function fromSpec(spec: ProfileSpecDto | null | undefined): Draft {
+/** `curves` is the choice in effect, which a fan with a boost of its own hides in the spec. */
+function fromSpec(spec: ProfileSpecDto | null | undefined, curves = false): Draft {
+  const custom = spec?.thermal_profile === "custom";
   return {
+    curves: custom && (curves || spec.fan_boost.length === 0),
     fans: Object.fromEntries((spec?.fan_boost ?? []).map((f) => [f.fan, boostPercent(f.boost)])),
     cpu: spec?.cpu_limits ? { pl1: spec.cpu_limits.pl1_w, pl2: spec.cpu_limits.pl2_w } : null,
     gpuPower: spec?.gpu_power_limit_w ?? null,
@@ -55,7 +61,7 @@ function toSpec(draft: Draft): ProfileSpecDto {
     .map(([fan, pct]) => ({ fan: Number(fan), boost: boostRaw(pct) }))
     .sort((a, b) => a.fan - b.fan);
   return {
-    thermal_profile: fan_boost.length > 0 ? "custom" : draft.baseProfile,
+    thermal_profile: fan_boost.length > 0 || draft.curves ? "custom" : draft.baseProfile,
     turbo: draft.turbo,
     cpu_limits: draft.cpu ? { pl1_w: draft.cpu.pl1, pl2_w: draft.cpu.pl2 } : null,
     gpu_power_limit_w: draft.gpuPower,
@@ -72,13 +78,14 @@ function fanChange(now: number | null, expected: number | null): string {
   return change === 0 ? "" : ` → ${change > 0 ? "+" : "−"}${rpm(Math.abs(change))}`;
 }
 
-function FanSlider({ fan, speeds, now, boost, othersBoosted, contended, disabled, onCommit }: {
+function FanSlider({ fan, speeds, now, boost, curve, contended, disabled, onCommit }: {
   fan: FanInfoDto;
   /** Estimated RPM at each step of boost. */
   speeds: (number | null)[];
   now: number | null;
   boost: number;
-  othersBoosted: boolean;
+  /** On automatic, the fan follows its curve: the boost in percent right now. */
+  curve: number | null;
   contended: boolean;
   disabled: boolean;
   onCommit: (boost: number) => void;
@@ -86,8 +93,8 @@ function FanSlider({ fan, speeds, now, boost, othersBoosted, contended, disabled
   const slowest = speeds[0];
   const fastest = speeds.at(-1);
   const fullAt = fastest == null ? null : speeds.indexOf(fastest) * FAN_STEP;
-  // With every fan at Auto the firmware profile decides, so there is nothing to estimate.
-  const expected = (v: number) => (v > 0 || othersBoosted ? (speeds[Math.round(v / FAN_STEP)] ?? null) : null);
+  // On automatic the speed follows the temperature, so there is nothing to estimate.
+  const expected = (v: number) => (v > 0 ? (speeds[Math.round(v / FAN_STEP)] ?? null) : null);
   return (
     <Slider
       label={fan.label ?? `Fan ${fan.id}`}
@@ -97,7 +104,7 @@ function FanSlider({ fan, speeds, now, boost, othersBoosted, contended, disabled
       value={boost}
       disabled={disabled}
       display={(v) => {
-        const setting = v === 0 ? t("live.fan.auto") : t("live.fan.boost", { pct: v });
+        const setting = v > 0 ? t("live.fan.boost", { pct: v }) : curve == null ? t("live.fan.auto") : t("live.fan.curve", { pct: curve });
         const speed = expected(v);
         return speed == null ? setting : `${setting} · ≈ ${rpm(speed)}`;
       }}
@@ -130,7 +137,7 @@ export function LiveControl({ state, capabilities, limits, latest, remember, onR
 
   // Follow changes made elsewhere (a profile, the CLI, the watchdog), but not mid-request.
   useEffect(() => {
-    if (!applying.current) setDraft(fromSpec(seed));
+    if (!applying.current) setDraft((before) => fromSpec(seed, before.curves));
   }, [seedKey]);
 
   // ufod refines the estimates as it watches the fans; an older daemon has none.
@@ -243,13 +250,24 @@ export function LiveControl({ state, capabilities, limits, latest, remember, onR
               speeds={estimates.find((e) => e.fan === fan.id)?.rpm ?? []}
               now={value(latest, `fan.${fan.id}.rpm`)}
               boost={draft.fans[fan.id] ?? 0}
-              othersBoosted={Object.entries(draft.fans).some(([id, pct]) => Number(id) !== fan.id && pct > 0)}
+              curve={spec.thermal_profile === "custom" ? boostPercent(state?.fan_boost.find((f) => f.fan === fan.id)?.boost ?? 0) : null}
               contended={contended.has(`fan_boost.${fan.id}`)}
               disabled={locked}
               onCommit={(v) => apply({ ...draft, fans: { ...draft.fans, [fan.id]: v } })}
             />
           ))}
-          {fans.length > 0 && <p className="hint">{t("live.fan.note")}</p>}
+          {fans.length > 0 && (
+            <>
+              <Switch
+                label={t("live.curves")}
+                help="help.fan_curve"
+                checked={spec.thermal_profile === "custom"}
+                disabled={locked || spec.fan_boost.length > 0}
+                onChange={(curves) => apply({ ...draft, curves })}
+              />
+              <p className="hint">{t("live.fan.note")}</p>
+            </>
+          )}
         </div>
 
         <div className="live-group">
@@ -364,6 +382,15 @@ export function LiveControl({ state, capabilities, limits, latest, remember, onR
           )}
         </div>
       </div>
+
+      <FanCurves
+        fans={fans}
+        estimates={estimates}
+        limits={limits}
+        latest={latest}
+        disabled={!state || state.observe_only}
+        notify={notify}
+      />
 
       <div className="live-actions">
         <button disabled={locked || !state?.active_profile} onClick={() => apply(fromSpec(null))}>

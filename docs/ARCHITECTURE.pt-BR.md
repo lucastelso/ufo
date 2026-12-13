@@ -50,6 +50,8 @@ de testes (lint do workspace).
 | `/var/lib/ufo/baseline.json` | root, 0600 | valores do firmware capturados antes da primeira escrita do ufo no boot, + `boot_id` |
 | `/var/lib/ufo/last-profile.json` | root, 0600 | último perfil ou ajuste manual que o usuário manteve, candidato à restauração no boot |
 | `/var/lib/ufo/fan-curves.json` | root, 0600 | rotações medidas das ventoinhas por boost |
+| `/var/lib/ufo/cooling-curves.json` | root, 0600 | curvas de ventoinha desenhadas pelo usuário |
+| `/var/lib/ufo/fan-hold.json` | root, 0600 | existe enquanto o ufod mantém `custom`; como soltar as ventoinhas |
 | `/var/lib/ufo/settings.json` | root, 0600 | escolhas do daemon: "lembrar meu modo" e a tecla G |
 | `/var/lib/ufo/experiment.json` | root, 0600 | snapshot do experimento em andamento + `boot_id` |
 | `/var/lib/ufo/boot-sentinel.json` | root, 0600 | sentinela da restauração no boot |
@@ -376,7 +378,7 @@ Todas aceitas em 2026-12-06.
     controle.
 - **Consequências:** os sliders mostram mínimo, máximo e a rotação esperada, e avisam quando mais
   reforço não muda nada. Em um modelo não medido, elas aparecem depois dos primeiros minutos de
-  uso. A rotação de base acompanha a temperatura, então a estimativa de Auto é só um valor recente.
+  uso. No automático a ventoinha segue a curva dela (ADR-019), então nenhuma rotação é estimada.
 
 ### ADR-018 — Ícone na bandeja e fechamento da janela
 
@@ -395,6 +397,31 @@ Todas aceitas em 2026-12-06.
 - **Consequências:** o ufod nunca depende do aplicativo, então encerrá-lo não muda nada no
   hardware. Depois de atualizar o pacote, uma cópia na bandeja segue na versão antiga até sair.
 
+### ADR-019 — Curvas de ventoinha em software
+
+- **Contexto:** só dá para reforçar uma ventoinha no perfil `custom`, e nele o G15 5530 mantém a
+  ventoinha sem reforço em cerca de 2300 RPM qualquer que seja a temperatura, ao menos entre 39 e
+  54 °C (E2). O "automático", portanto, só era automático nos perfis do firmware.
+- **Decisão:**
+  - Enquanto o ufo mantém `custom`, toda ventoinha sem reforço próprio segue uma curva: reforço
+    conforme a temperatura da CPU, da GPU ou da mais quente das duas. A curva pertence à ventoinha,
+    não ao perfil, então os ajustes dos perfis e os tipos D-Bus ficam como estavam.
+  - Uma curva tem de 2 a 8 pontos, com temperaturas crescentes e reforço que nunca cai. Toda
+    ventoinha tem uma padrão, escolhida pelo que o rótulo diz que ela resfria.
+  - A cada amostra: a leitura é suavizada, um reforço maior entra em no máximo 2 s, e um menor só
+    3 °C depois, 10 pontos a cada 10 s. Passos de 5 % mantêm raras as escritas no firmware.
+  - Guardrails acima da curva: reforço máximo a 5 °C de um limite do watchdog, em qualquer dos
+    chips, e quando o sensor some. O watchdog continua armado, já que `custom` é um ajuste próprio.
+  - Uma curva só soma à rotação que a ventoinha teria sem ela, então alterá-la pede a ação `tune`,
+    como o controle ao vivo dentro dos valores de fábrica.
+  - Se o ufod termina, ninguém segue a curva. Enquanto mantém `custom`, ele guarda
+    `fan-hold.json`, e o `ExecStopPost` roda `ufod --release-fans`, que volta ao perfil do firmware
+    daquele boot, a menos que outro programa tenha trocado o perfil. Ao reiniciar, o ufod reassume
+    o modo (ADR-010).
+- **Consequências:** as ventoinhas reagem ao calor em todos os modos do ufo, inclusive depois de
+  uma queda do daemon. As curvas padrão vêm das medidas de um modelo; nos outros são um palpite
+  cuidadoso que o usuário pode redesenhar.
+
 ## 3. Contrato D-Bus (rascunho v1)
 
 - **Nome:** `io.github.lucastelso.Ufo1`
@@ -408,6 +435,8 @@ Todas aceitas em 2026-12-06.
 | `GetCapabilities() → Capabilities` | método | livre |
 | `GetLimits() → Limits` | método | livre |
 | `GetFanEstimates() → a(y, aau)` | método | livre |
+| `GetFanCurves() → a(ysa(yy)b)` | método | livre: ventoinha, sensor, pontos (°C, %), padrão |
+| `SetFanCurve(fan: y, sensor: s, points: a(yy))` | método | `…ufo.tune`; sem pontos volta a padrão |
 | `ListProfiles() → a(Profile)` | método | livre |
 | `ApplyProfile(name: s)` | método | `…ufo.apply-profile` |
 | `ToggleGMode()` | método | `…ufo.apply-profile` |

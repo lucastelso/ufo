@@ -1,12 +1,13 @@
 //! Pure domain layer of ufo: validated units, safety rules, HAL ports and state machines.
 //!
 //! This crate performs no I/O. Adapters in `ufo-hal` implement the ports in [`hal`]; the
-//! daemon drives the state machines in [`watchdog`], [`experiment`], [`reconcile`] and
-//! [`boot`] with explicit timestamps.
+//! daemon drives the state machines in [`watchdog`], [`experiment`], [`reconcile`], [`boot`]
+//! and [`cooling`] with explicit timestamps.
 #![forbid(unsafe_code)]
 
 pub mod boot;
 pub mod capabilities;
+pub mod cooling;
 #[cfg(feature = "dbus")]
 pub mod dbus;
 pub mod experiment;

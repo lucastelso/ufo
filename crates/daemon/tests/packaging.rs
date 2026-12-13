@@ -77,6 +77,7 @@ fn activation_starts_the_hardened_unit() {
         "NoNewPrivileges=yes",
         "PrivateNetwork=yes",
         "DevicePolicy=closed",
+        "ExecStopPost=-/usr/bin/ufod --release-fans",
         "StateDirectory=ufo",
     ] {
         assert!(

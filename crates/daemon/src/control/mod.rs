@@ -6,13 +6,14 @@
 //! values ufo itself changed (rollback, watchdog, suspend, shutdown, crash recovery) is always
 //! allowed; observe-only mode only refuses new changes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::hash::{BuildHasher, RandomState};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ufo_core::boot::{self, BOOT_STABILIZATION, BootDecision, BootSentinel, decide_boot_restore};
 use ufo_core::capabilities::Capabilities;
+use ufo_core::cooling::{FanCurve, FanDriver};
 use ufo_core::dbus::{
     ActiveProfileDto, ExperimentDto, FanEstimateDto, LimitsDto, ProfileDto, ProfileSpecDto,
     WattRangeDto,
@@ -25,7 +26,8 @@ use ufo_core::power::{CpuPowerLimits, PowerSource, power_matches};
 use ufo_core::profile::{FactoryEnvelope, Profile, ProfileName, ProfileSpec};
 use ufo_core::reconcile::{Knob, ReconcileConfig, ReconcileDecision, Reconciler};
 use ufo_core::safety::{SafetyPolicy, ValidationContext};
-use ufo_core::thermal::{FanBoostSetting, ThermalProfile};
+use ufo_core::thermal::{FanBoostSetting, FanId, FanInfo, ThermalProfile};
+use ufo_core::units::FanBoost;
 use ufo_core::watchdog::{
     Sensor, ThermalReading, ThermalWatchdog, TripReason, WatchdogConfig, WatchdogTrip,
 };
@@ -61,6 +63,13 @@ pub struct ControlConfig {
 pub(crate) struct Active {
     pub name: Option<ProfileName>,
     pub spec: ProfileSpec,
+}
+
+/// A fan following its curve.
+#[derive(Debug, Default)]
+struct Driven {
+    driver: FanDriver,
+    written: Option<(FanBoost, Instant)>,
 }
 
 struct Running {
@@ -105,6 +114,12 @@ pub(crate) struct Control {
     /// Where turning G-Mode off goes, until the user chooses something else.
     gmode_return: Option<Active>,
     fan_learner: FanLearner,
+    fans: Vec<FanInfo>,
+    /// Curves the user changed; the other fans have the default one.
+    curves: Vec<FanCurve>,
+    drivers: BTreeMap<FanId, Driven>,
+    /// The note for `ufod --release-fans` is on disk.
+    hold_noted: bool,
     rate: RateLimiter,
     reported_contended: BTreeSet<Knob>,
     /// End of the watchdog cooldown, for display; the watchdog itself enforces it.
@@ -142,6 +157,10 @@ impl Control {
             policy: config.policy,
             boot_id: config.boot_id,
             bios_key: config.bios_version.unwrap_or_else(|| "unknown".to_owned()),
+            fans: Vec::new(),
+            curves: cooling::load_curves(&config.files.cooling_curves()),
+            drivers: BTreeMap::new(),
+            hold_noted: config.files.fan_hold().exists(),
             files: config.files,
             settle: config.settle,
             startup_hold: config.startup_hold,
@@ -404,9 +423,12 @@ fn profile_name(name: &str) -> Result<ProfileName, UfoError> {
     ProfileName::new(name).map_err(|e| UfoError::InvalidArgs(e.to_string()))
 }
 
+mod cooling;
 mod ops;
 mod startup;
 mod supervise;
+
+pub use cooling::release_fans;
 
 fn merge(into: &mut ProfileSpec, fix: &ProfileSpec) {
     into.thermal_profile = into.thermal_profile.or(fix.thermal_profile);

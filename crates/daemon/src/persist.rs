@@ -113,6 +113,14 @@ impl Default for DaemonSettings {
     }
 }
 
+/// Present while ufod holds the `custom` profile, for the cleanup after it stops.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FanHold {
+    pub boot_id: String,
+    /// What hands the fans back to the firmware.
+    pub release: KnobSnapshot,
+}
+
 /// Highest CPU limits the firmware itself programmed, per BIOS version (ADR-005).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct FirmwareCeilings {
@@ -160,6 +168,14 @@ impl StateFiles {
 
     pub fn fan_measurements(&self) -> PathBuf {
         self.dir.join("fan-curves.json")
+    }
+
+    pub fn cooling_curves(&self) -> PathBuf {
+        self.dir.join("cooling-curves.json")
+    }
+
+    pub fn fan_hold(&self) -> PathBuf {
+        self.dir.join("fan-hold.json")
     }
 
     pub fn profiles(&self) -> PathBuf {

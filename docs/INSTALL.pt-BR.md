@@ -67,6 +67,14 @@ nunca vê o que você digita. `ufoctl gmode key` diz se está funcionando. No De
 24.04, a tecla recebe seu código de uma regra do pacote do ufo. Programas que tomam o teclado para
 si, como o keyd, ficam também com a tecla G.
 
+### Curvas das ventoinhas
+
+Assim que o ufo controla as ventoinhas, cada uma tem o reforço que você definiu ou segue a própria
+curva. Desenhe as curvas em **Controle ao vivo → Curvas das ventoinhas**, ou com
+`ufoctl curve set 1 60=0% 75=20% 85=40%`. Para usá-las em todas, ligue **Usar as curvas do ufo**
+(`ufoctl set --thermal custom`). Perto do limite do watchdog as ventoinhas vão ao reforço máximo,
+diga a curva o que disser, e quando o ufod para, o firmware reassume.
+
 ### Gerar os pacotes
 
 Para gerar os pacotes você mesmo, rode `packaging/build.sh`; eles ficam em `target/packages/`.
@@ -85,7 +93,7 @@ sudo install -Dm755 target/release/ufod   /usr/local/bin/ufod
 sudo install -Dm755 target/release/ufoctl /usr/local/bin/ufoctl
 sudo install -Dm644 packaging/systemd/ufod.service /etc/systemd/system/ufod.service
 sudo mkdir -p /etc/systemd/system/ufod.service.d
-printf '[Service]\nExecStart=\nExecStart=/usr/local/bin/ufod\n' \
+printf '[Service]\nExecStart=\nExecStart=/usr/local/bin/ufod\nExecStopPost=\nExecStopPost=-/usr/local/bin/ufod --release-fans\n' \
   | sudo tee /etc/systemd/system/ufod.service.d/local.conf
 sudo install -Dm644 packaging/polkit/io.github.lucastelso.Ufo1.conf \
   /etc/dbus-1/system.d/io.github.lucastelso.Ufo1.conf
@@ -275,7 +283,23 @@ ufoctl events --since 5m
 
 Esperado: `performance` depois do primeiro toque, e os ajustes manuais de volta depois do segundo.
 
-### 6.9 Sistema
+### 6.9 Curvas das ventoinhas
+
+```sh
+ufoctl set --thermal custom
+ufoctl curve show
+stress-ng --cpu 0 --timeout 120s &            # as ventoinhas aceleram com a temperatura
+ufoctl telemetry tail --count 180
+sudo systemctl kill -s KILL ufod; sleep 1.5; cat /sys/class/platform-profile/*/profile
+sleep 5; ufoctl status
+journalctl -u ufod --since -1min
+ufoctl set --auto
+```
+
+Esperado: o reforço e a rotação sobem com a temperatura da CPU e depois descem devagar. Após o kill,
+o journal diz que o firmware controla as ventoinhas de novo, e o ufod reiniciado reassume o modo.
+
+### 6.10 Sistema
 
 ```sh
 systemd-analyze security ufod.service

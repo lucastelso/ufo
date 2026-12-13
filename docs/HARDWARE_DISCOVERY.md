@@ -331,7 +331,12 @@ boost still applies after going back to `balanced`.
   ufod learns the curve by watching the fans and starts from these three points on this model.
 - Entering `custom` sets both boosts to 0, while G-Mode (`performance`) uses 100.
 
-Still open: the base speed at higher temperatures, and the effect of boost in other profiles.
+**Base speed (2026-12-13, from about 17 h of telemetry, GPU fan in `custom` without boost):** about
+2308 RPM, and never outside 2290 to 2391, with the GPU from 39 to 54 °C and the CPU from 51 to 69 °C.
+In this range the base does not follow the temperature, so "automatic" needs a curve in software
+(ADR-019).
+
+Still open: the base speed above these temperatures, and the effect of boost in other profiles.
 
 ### E3 — RAPL through MSR: read-after-write and reverts
 

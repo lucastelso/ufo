@@ -1,5 +1,5 @@
 //! Supervision on every sample and around suspend: experiment deadlines, the thermal
-//! watchdog, reconciliation of external changes and the learned firmware ceiling.
+//! watchdog, reconciliation of external changes, the fan curves and the learned firmware ceiling.
 
 use super::*;
 
@@ -336,6 +336,7 @@ impl Inner {
         if self.ensure_control_allowed().is_ok() {
             self.reconcile(&mut ctl, snapshot, now).await;
         }
+        self.drive_fans(&mut ctl, snapshot, now).await;
         self.update_view(&ctl);
     }
 

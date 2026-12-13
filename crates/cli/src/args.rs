@@ -4,7 +4,10 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 
-use crate::spec::{ManualFan, SpecArgs, parse_fan_percent, parse_span};
+use ufo_core::cooling::CurveSensor;
+use ufo_core::dbus::CurvePointDto;
+
+use crate::spec::{ManualFan, SpecArgs, parse_curve_point, parse_fan_percent, parse_span};
 
 /// Monitor and control thermal profiles, fans and power limits through the ufo daemon.
 ///
@@ -41,6 +44,14 @@ pub enum Command {
         #[arg(long, default_value_t = 50)]
         limit: u32,
     },
+    /// Boost by temperature of the fans left on automatic while ufo controls them.
+    ///
+    /// They follow it in the custom platform profile: with a boost on another fan, or with
+    /// `ufoctl set --thermal custom`.
+    Curve {
+        #[command(subcommand)]
+        action: CurveAction,
+    },
     /// Built-in firmware profiles and your own.
     Profile {
         #[command(subcommand)]
@@ -54,8 +65,9 @@ pub enum Command {
     Set {
         #[command(flatten)]
         spec: SpecArgs,
-        /// Fan boost in percent on top of the automatic curve, or `auto` to drop it; repeat for
-        /// several fans. Selects the custom platform profile.
+        /// Fan boost in percent, or `auto` to drop it; repeat for several fans. Selects the
+        /// custom platform profile, where the fans without a boost follow their curve (see
+        /// `ufoctl curve`).
         #[arg(long = "fan", value_name = "FAN=PERCENT|auto", value_parser = parse_fan_percent)]
         fans: Vec<ManualFan>,
         /// Return every setting to the firmware.
@@ -102,6 +114,41 @@ pub enum GmodeAction {
     Toggle,
     /// Let the G key of the keyboard toggle G-Mode: on, off, or show the current choice.
     Key { value: Option<Toggle> },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum CurveAction {
+    /// The curve of every fan.
+    Show,
+    /// Draw the curve of a fan, for example `ufoctl curve set 1 60=0% 75=20% 85=40%`.
+    Set {
+        fan: u8,
+        /// 2 to 8 points, in order: temperature in °C and boost in percent.
+        #[arg(required = true, value_name = "TEMPERATURE=BOOST", value_parser = parse_curve_point)]
+        points: Vec<CurvePointDto>,
+        /// Temperature to follow; the current one if omitted.
+        #[arg(long, value_enum)]
+        sensor: Option<Sensor>,
+    },
+    /// Back to the default curve.
+    Reset { fan: u8 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Sensor {
+    Cpu,
+    Gpu,
+    Hottest,
+}
+
+impl From<Sensor> for CurveSensor {
+    fn from(sensor: Sensor) -> Self {
+        match sensor {
+            Sensor::Cpu => CurveSensor::Cpu,
+            Sensor::Gpu => CurveSensor::Gpu,
+            Sensor::Hottest => CurveSensor::Hottest,
+        }
+    }
 }
 
 #[derive(Debug, Subcommand)]

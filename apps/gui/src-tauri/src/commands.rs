@@ -7,8 +7,8 @@ use std::sync::Arc;
 use tauri::{AppHandle, State};
 use ufo_core::dbus::client::{ManagerProxy, TelemetryProxy};
 use ufo_core::dbus::{
-    CapabilitiesDto, EventDto, FanEstimateDto, GKeyDto, LimitsDto, ProfileDto, ProfileSpecDto,
-    SampleDto, SeriesDto, StateDto,
+    CapabilitiesDto, CurvePointDto, EventDto, FanCurveDto, FanEstimateDto, GKeyDto, LimitsDto,
+    ProfileDto, ProfileSpecDto, SampleDto, SeriesDto, StateDto,
 };
 
 use crate::bridge::{Bridge, DaemonStatus, ManualOutcome, UiError};
@@ -58,6 +58,24 @@ pub async fn get_limits(bridge: Bridged<'_>) -> Result<LimitsDto> {
 #[tauri::command]
 pub async fn get_fan_estimates(bridge: Bridged<'_>) -> Result<Vec<FanEstimateDto>> {
     Ok(manager(&bridge).await?.get_fan_estimates().await?)
+}
+
+#[tauri::command]
+pub async fn get_fan_curves(bridge: Bridged<'_>) -> Result<Vec<FanCurveDto>> {
+    Ok(manager(&bridge).await?.get_fan_curves().await?)
+}
+
+#[tauri::command]
+pub async fn set_fan_curve(
+    bridge: Bridged<'_>,
+    fan: u8,
+    sensor: String,
+    points: Vec<CurvePointDto>,
+) -> Result<()> {
+    Ok(manager(&bridge)
+        .await?
+        .set_fan_curve(fan, &sensor, &points)
+        .await?)
 }
 
 #[tauri::command]

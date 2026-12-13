@@ -2,7 +2,7 @@
 // browser. Every screen shows a "demo data" banner in this mode; nothing here reaches ufod.
 
 import type {
-  CapabilitiesDto,
+  CapabilitiesDto, CurvePointDto, FanCurveDto,
   LimitsDto,
   ProfileDto,
   ProfileSpecDto,
@@ -28,6 +28,15 @@ let manual: ProfileSpecDto | null = {
 };
 let remember = false;
 let gKey = true;
+const DEFAULT_CURVES: FanCurveDto[] = [
+  { fan: 1, sensor: "cpu", points: curve([60, 0], [70, 10], [80, 25], [87, 40], [90, 100]), is_default: true },
+  { fan: 2, sensor: "gpu", points: curve([50, 0], [60, 10], [70, 25], [77, 40], [81, 100]), is_default: true },
+];
+let curves = DEFAULT_CURVES;
+
+function curve(...points: [number, number][]): CurvePointDto[] {
+  return points.map(([temperature_c, boost_percent]) => ({ temperature_c, boost_percent }));
+}
 
 function emit(event: string, payload: unknown): void {
   for (const handler of listeners.get(event) ?? []) handler(payload);
@@ -169,6 +178,13 @@ export const demo = {
       get_limits: () => limits,
       get_fan_estimates: () =>
         [1, 2].map((fan) => ({ fan, rpm: FAN_SPEEDS })),
+      get_fan_curves: () => curves,
+      set_fan_curve: () => {
+        const points = args.points as CurvePointDto[];
+        curves = curves.map((c, i) =>
+          c.fan !== args.fan ? c : points.length > 0 ? { ...c, sensor: String(args.sensor), points, is_default: false } : DEFAULT_CURVES[i]!,
+        );
+      },
       list_profiles: () => ["quiet", "balanced", "performance"].map(builtin),
       apply_profile: () => {
         profile = String(args.name);

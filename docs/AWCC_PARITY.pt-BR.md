@@ -74,7 +74,7 @@ acima de 100.
 - Watchdog térmico, boot seguro (só perfis validados para boot) e sentinela de boot.
 - Telemetria em séries temporais (1 Hz, rollups por minuto e por hora, retenção).
 - Detecção de agentes concorrentes (`thermald`, `tuned-ppd`, `nvidia-powerd`, `awccd`).
-- Curva de ventoinha em software (Fase 11b, condicionada ao experimento E2).
+- Curvas de ventoinha em software, uma por ventoinha (Fase 11b).
 
 ## 4. Fora do escopo do v1
 

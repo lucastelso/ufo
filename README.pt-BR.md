@@ -27,9 +27,9 @@
 <p align="center"><sub>O painel, com dados de demonstração.</sub></p>
 
 > **Situação: pré-alfa.** Os pacotes são gerados e instalados no Fedora, no Debian e no Ubuntu,
-> e a leitura do hardware funciona num Dell G15 5530 real. A escrita no hardware até agora foi
-> exercitada contra uma máquina simulada; os passos de validação no hardware real estão em
-> [docs/INSTALL.pt-BR.md](docs/INSTALL.pt-BR.md), seção 6.
+> e perfis, reforço das ventoinhas, limites da CPU e a volta do modo no boot estão em uso num Dell
+> G15 5530 real. A tecla G e as curvas de ventoinha só rodaram contra hardware simulado até agora;
+> os passos de validação no hardware real estão em [docs/INSTALL.pt-BR.md](docs/INSTALL.pt-BR.md), seção 6.
 
 ## O que ele faz
 
@@ -38,6 +38,9 @@
   Turbo Boost. Mais ventoinha ou menos watts só esfriam a máquina, então essas mudanças valem
   no instante em que você solta o slider. Cada slider de ventoinha mostra a rotação esperada,
   medida na sua própria máquina.
+- **Curvas de ventoinha.** Arraste os pontos da curva de cada ventoinha, pela temperatura da CPU ou
+  da GPU. As que você não reforçou seguem a curva enquanto o ufo está no controle, e o firmware
+  reassume se o ufod parar.
 - **Perfis.** Os modos do próprio firmware (silencioso, equilibrado, desempenho…) e as suas
   combinações. Um perfil seu é testado com contagem regressiva antes de poder ser aplicado.
 - **Lembra do seu modo.** Ligue **Lembrar meu modo ao reiniciar** e o último perfil ou ajuste
@@ -124,6 +127,7 @@ ufoctl doctor                        # problemas comuns: AWCC, tuned, módulos f
 ufoctl gmode toggle                  # ou aperte a tecla G
 ufoctl set --fan 1=50% --fan 2=50%   # ao vivo, como no AWCC: aplica na hora
 ufoctl set --pl1 35 --pl2 45         # soma limites de CPU às ventoinhas
+ufoctl curve set 1 60=0% 75=20% 85=40%   # o que a ventoinha 1 faz no automático
 ufoctl set --auto                    # tudo de volta ao firmware
 ufoctl experiment start --pl1 35 --pl2 45 --timeout 60   # volta atrás se você não confirmar
 ufoctl profile save frio --pl1 35 --pl2 45

@@ -165,6 +165,25 @@ pub struct GKeyDto {
     pub problem: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct CurvePointDto {
+    pub temperature_c: u8,
+    pub boost_percent: u8,
+}
+
+/// Boost by temperature of a fan left on automatic in the `custom` profile.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FanCurveDto {
+    pub fan: u8,
+    /// `cpu`, `gpu` or `hottest`.
+    pub sensor: String,
+    pub points: Vec<CurvePointDto>,
+    /// The user has not changed it.
+    pub is_default: bool,
+}
+
 /// Speed a fan is expected to reach, in the `custom` profile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]

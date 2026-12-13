@@ -9,6 +9,23 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Adicionado
+
+- **Curvas de ventoinha.** Enquanto o ufo controla as ventoinhas, as que não têm reforço próprio
+  seguem uma curva da temperatura da CPU ou da GPU. Desenhe arrastando pontos no Controle ao vivo,
+  ou com `ufoctl curve`. Perto do limite do watchdog elas sempre vão ao reforço máximo.
+- Quando o ufod para ou cai enquanto controla as ventoinhas, elas voltam ao firmware.
+- D-Bus: `GetFanCurves` e `SetFanCurve`.
+
+### Alterado
+
+- Os controles das ventoinhas dizem quem manda em 0: o firmware ou a curva.
+
+### Corrigido
+
+- Com reforço em só uma ventoinha, a outra ficava numa velocidade baixa e fixa, ao menos até 54 °C,
+  embora o aplicativo a chamasse de automática. Agora ela segue a própria curva.
+
 ## [0.5.0] - 2026-12-13
 
 ### Adicionado

@@ -332,7 +332,12 @@ continua valendo depois de voltar ao `balanced`.
   ufod aprende a curva observando as ventoinhas e parte destes três pontos neste modelo.
 - Entrar em `custom` zera os dois boosts, enquanto o G-Mode (`performance`) usa 100.
 
-Em aberto: a rotação de base em temperaturas mais altas e o efeito do boost nos outros perfis.
+**Rotação de base (13/12/2026, de cerca de 17 h de telemetria, ventoinha da GPU em `custom` sem
+reforço):** cerca de 2308 RPM, e nunca fora de 2290 a 2391, com a GPU de 39 a 54 °C e a CPU de 51 a
+69 °C. Nessa faixa a base não acompanha a temperatura, então o "automático" precisa de uma curva em
+software (ADR-019).
+
+Em aberto: a rotação de base acima dessas temperaturas e o efeito do boost nos outros perfis.
 
 ### E3 — RAPL via MSR: read-after-write e reversões
 

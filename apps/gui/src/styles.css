@@ -735,3 +735,103 @@ tr.muted td {
   margin: 0;
   color: var(--text-primary);
 }
+
+.curves {
+  border-top: 1px solid var(--border);
+  margin-top: 16px;
+  padding-top: 12px;
+}
+
+.curves summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.curves-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 24px;
+}
+
+.curve-head,
+.curve-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.curve-head {
+  justify-content: space-between;
+}
+
+.curve-head label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+.curve-foot .spacer {
+  flex: 1;
+}
+
+.curve svg {
+  display: block;
+  width: 100%;
+  touch-action: none;
+  user-select: none;
+}
+
+.curve text {
+  fill: var(--text-secondary);
+  font-size: 11px;
+}
+
+.curve-grid,
+.curve-base {
+  stroke: var(--gridline);
+}
+
+.curve-base {
+  stroke: var(--baseline);
+}
+
+.curve-now {
+  stroke: var(--text-secondary);
+  stroke-dasharray: 3 3;
+}
+
+.curve-full {
+  fill: var(--critical);
+  opacity: 0.1;
+}
+
+.curve-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.curve-point {
+  cursor: grab;
+  outline: none;
+}
+
+.curve-point circle {
+  stroke: var(--surface-1);
+  stroke-width: 2;
+}
+
+.curve-point:focus-visible circle:last-child {
+  stroke: var(--text-primary);
+}
+
+.curve-point[aria-disabled="true"] {
+  cursor: default;
+}
+
+.curve-point .curve-hit {
+  fill: transparent;
+  stroke: none;
+}

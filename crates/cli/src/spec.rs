@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use clap::Args;
-use ufo_core::dbus::{ClockRangeDto, CpuLimitsDto, FanBoostDto, ProfileSpecDto};
+use ufo_core::dbus::{ClockRangeDto, CpuLimitsDto, CurvePointDto, FanBoostDto, ProfileSpecDto};
 use ufo_core::units::{FanBoost, Percent};
 
 #[derive(Debug, Clone, Default, PartialEq, Args)]
@@ -93,7 +93,7 @@ pub fn parse_fan_boost(value: &str) -> Result<FanBoostDto, String> {
     })
 }
 
-/// One `--fan` of `ufoctl set`: a boost, or `None` to hand the fan back to the firmware curve.
+/// One `--fan` of `ufoctl set`: a boost, or `None` to leave the fan on automatic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ManualFan {
     pub fan: u8,
@@ -125,6 +125,23 @@ pub fn parse_fan_percent(value: &str) -> Result<ManualFan, String> {
         fan,
         boost: Some(FanBoost::from_percent(percent).get()),
     })
+}
+
+/// `TEMPERATURE=BOOST`: `75=20%` or `75=20`. The daemon checks the curve as a whole.
+pub fn parse_curve_point(value: &str) -> Result<CurvePointDto, String> {
+    let point = value.split_once('=').and_then(|(temperature, boost)| {
+        let boost = boost.trim();
+        Some(CurvePointDto {
+            temperature_c: temperature.trim().parse().ok()?,
+            boost_percent: boost
+                .strip_suffix('%')
+                .unwrap_or(boost)
+                .trim()
+                .parse()
+                .ok()?,
+        })
+    });
+    point.ok_or_else(|| format!("expected TEMPERATURE=BOOST like 75=20%, got {value:?}"))
 }
 
 /// The manual settings after `ufoctl set`: `given` and `fans` on top of `current`. Fan boost
