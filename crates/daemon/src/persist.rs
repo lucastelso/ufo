@@ -84,6 +84,16 @@ pub enum LastMode {
     Manual { manual: ProfileSpec },
 }
 
+/// [`LastMode`] as stored. 0.4.0 and earlier wrote and read the mode alone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LastModeRecord {
+    #[serde(flatten)]
+    pub mode: LastMode,
+    /// Boot in which the user chose the mode, or it was restored.
+    #[serde(default)]
+    pub boot_id: Option<String>,
+}
+
 /// Choices about the daemon itself, changed over D-Bus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -193,9 +203,12 @@ mod tests {
         let path = StateFiles::new(dir.path()).last_mode();
         fs::write(&path, r#"{"profile": "low-power-cold"}"#).unwrap();
         assert_eq!(
-            read_json::<LastMode>(&path).unwrap(),
-            Some(LastMode::Profile {
-                profile: ProfileName::new("low-power-cold").unwrap()
+            read_json::<LastModeRecord>(&path).unwrap(),
+            Some(LastModeRecord {
+                mode: LastMode::Profile {
+                    profile: ProfileName::new("low-power-cold").unwrap()
+                },
+                boot_id: None,
             })
         );
         let manual = LastMode::Manual {
@@ -204,8 +217,17 @@ mod tests {
                 ..ProfileSpec::default()
             },
         };
-        write_json(&path, &manual).unwrap();
-        assert_eq!(read_json::<LastMode>(&path).unwrap(), Some(manual));
+        let record = LastModeRecord {
+            mode: manual.clone(),
+            boot_id: Some("4f1c".to_owned()),
+        };
+        write_json(&path, &record).unwrap();
+        assert_eq!(read_json::<LastModeRecord>(&path).unwrap(), Some(record));
+        assert_eq!(
+            read_json::<LastMode>(&path).unwrap(),
+            Some(manual),
+            "as 0.4.0 reads it"
+        );
     }
 
     #[test]

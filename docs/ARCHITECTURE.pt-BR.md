@@ -218,6 +218,10 @@ Todas aceitas em 2026-12-06.
     experimento confirmado; `BootValidated` é uma marcação explícita do usuário.
   - No startup, só um perfil `BootValidated` pode ser restaurado, a menos que o usuário tenha
     ligado "lembrar meu modo" (ADR-016).
+  - Reiniciar o daemon não é um boot: o hardware continua com os ajustes. O último modo leva o
+    `boot_id` em que foi escolhido, e dentro desse boot o ufod sempre o reassume, para que a
+    reconciliação e o watchdog o protejam. Se não puder, porque o perfil foi editado ou é recusado,
+    voltam os valores do firmware.
   - Antes de restaurar no boot, o daemon grava uma sentinela com o `boot_id` e a remove depois de
     alguns minutos estáveis. Se encontrar sentinela de um boot anterior, não restaura e registra o
     evento.

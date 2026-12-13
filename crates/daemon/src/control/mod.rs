@@ -33,7 +33,9 @@ use ufo_telemetry::EventKind;
 
 use crate::actor::HardwareSnapshot;
 use crate::dbus::{ManagerIface, UfoError};
-use crate::persist::{self, Baseline, DaemonSettings, FirmwareCeilings, LastMode, StateFiles};
+use crate::persist::{
+    self, Baseline, DaemonSettings, FirmwareCeilings, LastMode, LastModeRecord, StateFiles,
+};
 use crate::profiles::{ProfileStore, is_reserved_name};
 use crate::ratelimit::RateLimiter;
 use crate::service::Inner;
@@ -339,7 +341,10 @@ impl Control {
             },
         });
         let result = match mode {
-            Some(mode) => persist::write_json(&path, &mode),
+            Some(mode) => {
+                let boot_id = Some(self.boot_id.clone());
+                persist::write_json(&path, &LastModeRecord { mode, boot_id })
+            }
             None => persist::remove(&path),
         };
         if let Err(error) = result {

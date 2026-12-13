@@ -19,6 +19,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Restarting ufod, as a package upgrade does, left manual settings and confirmed profiles on the
+  hardware without reconciliation or the thermal watchdog. ufod now takes them up again, or
+  returns to the firmware values if it cannot.
 - Leaving G-Mode went to `balanced` when manual settings were active before it; they now come back.
 - After the desktop's power slider had moved G-Mode away, switching G-Mode on and off could leave
   it on.

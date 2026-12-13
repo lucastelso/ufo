@@ -37,6 +37,12 @@ pub enum LastMode<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BootDecision {
     Restore,
+    /// ufod restarted while the mode was in force: the machine still runs it, so ufod takes it
+    /// up again, whatever the rules for a boot say.
+    Resume,
+    /// ufod restarted, but the mode that was in force can no longer be applied. Nothing may stay
+    /// programmed without the watchdog, so the firmware values come back.
+    Release,
     SkipObserveOnly,
     SkipNoMode,
     /// Neither boot-validated nor covered by "remember my mode".
@@ -47,16 +53,26 @@ pub enum BootDecision {
 }
 
 /// `remember` is the user's explicit "remember my mode" switch. It never covers drafts, which
-/// nobody has confirmed.
+/// nobody has confirmed. `in_force` tells that the last mode was chosen during this very boot.
 pub fn decide_boot_restore(
     last: Option<LastMode<'_>>,
     remember: bool,
     sentinel: Option<&BootSentinel>,
     current_boot_id: &str,
+    in_force: bool,
     observe_only: bool,
 ) -> BootDecision {
     if observe_only {
         return BootDecision::SkipObserveOnly;
+    }
+    if in_force {
+        return match last {
+            Some(LastMode::Profile(profile)) if profile.status() == ProfileStatus::Draft => {
+                BootDecision::Release
+            }
+            Some(_) => BootDecision::Resume,
+            None => BootDecision::Release,
+        };
     }
     if let Some(sentinel) = sentinel
         && sentinel.boot_id.trim() != current_boot_id.trim()
@@ -107,7 +123,7 @@ mod tests {
     }
 
     fn decide(last: Option<LastMode<'_>>, remember: bool) -> BootDecision {
-        decide_boot_restore(last, remember, None, BOOT, false)
+        decide_boot_restore(last, remember, None, BOOT, false, false)
     }
 
     #[test]
@@ -157,20 +173,40 @@ mod tests {
             profile: Some(profile.name.clone()),
         };
         assert_eq!(
-            decide_boot_restore(last, true, Some(&sentinel(OTHER_BOOT)), BOOT, false),
+            decide_boot_restore(last, true, Some(&sentinel(OTHER_BOOT)), BOOT, false, false),
             BootDecision::SkipPreviousBootFailed(Some(profile.name.clone()))
         );
         assert_eq!(
-            decide_boot_restore(last, true, Some(&sentinel(BOOT)), BOOT, false),
+            decide_boot_restore(last, true, Some(&sentinel(BOOT)), BOOT, false, false),
             BootDecision::Restore,
             "a daemon restart within the same boot may restore again"
         );
     }
 
     #[test]
+    fn a_mode_in_force_outlives_a_restart_of_the_daemon() {
+        fn resume(last: Option<LastMode<'_>>) -> BootDecision {
+            decide_boot_restore(last, false, None, BOOT, true, false)
+        }
+        let mut profile = custom_profile();
+        assert_eq!(
+            resume(Some(LastMode::Profile(&profile))),
+            BootDecision::Release,
+            "edited since, so nobody has confirmed it"
+        );
+        profile.confirm();
+        assert_eq!(
+            resume(Some(LastMode::Profile(&profile))),
+            BootDecision::Resume
+        );
+        assert_eq!(resume(Some(LastMode::Manual)), BootDecision::Resume);
+        assert_eq!(resume(None), BootDecision::Release);
+    }
+
+    #[test]
     fn observe_only_and_missing_mode() {
         assert_eq!(
-            decide_boot_restore(Some(LastMode::Manual), true, None, BOOT, true),
+            decide_boot_restore(Some(LastMode::Manual), true, None, BOOT, true, true),
             BootDecision::SkipObserveOnly
         );
         assert_eq!(decide(None, true), BootDecision::SkipNoMode);

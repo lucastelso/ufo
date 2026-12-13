@@ -926,3 +926,39 @@ async fn leaving_g_mode_falls_back_to_balanced() {
         "the profile from before is gone"
     );
 }
+
+#[tokio::test]
+async fn a_restart_of_the_daemon_keeps_the_mode_in_force() {
+    let (h, state) = fresh(Options::default()).await;
+    let manager = h.manager().await;
+    manager.set_manual(&live_fans(128), 0).await.unwrap();
+    h.daemon.run(async {}).await.unwrap();
+
+    // Same boot: the hardware still has the settings, which need the watchdog.
+    let h = start(&h.mock, state.path(), Options::default()).await;
+    let after = h.manager().await.get_state().await.unwrap();
+    assert!(after.watchdog.armed);
+    assert_eq!(after.active_profile.unwrap().spec, live_fans(128));
+    assert_eq!(fan_boost(&h.mock), vec![128, 128]);
+}
+
+#[tokio::test]
+async fn settings_that_cannot_be_resumed_are_released() {
+    let (h, state) = fresh(Options::default()).await;
+    let manager = h.manager().await;
+    manager
+        .save_profile("frio", &cpu(35.0, 45.0))
+        .await
+        .unwrap();
+    let id = manager.try_profile("frio", 30).await.unwrap();
+    manager.confirm_experiment(&id).await.unwrap();
+    manager
+        .save_profile("frio", &cpu(40.0, 50.0))
+        .await
+        .unwrap();
+    let h = start(&h.mock, state.path(), Options::default()).await;
+    assert_eq!(msr(&h.mock), (60.0, Some(80.0)));
+    assert!(has_event(&h.events().await, "firmware values restored"));
+    let h = start(&h.mock, state.path(), Options::default()).await;
+    assert!(!has_event(&h.events().await, "firmware values restored"));
+}

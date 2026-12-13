@@ -220,6 +220,10 @@ All accepted on 2026-12-06.
     experiment; `BootValidated` is an explicit user flag.
   - At startup, only a `BootValidated` profile may be restored, unless the user turned on
     "remember my mode" (ADR-016).
+  - Restarting the daemon is not a boot: the hardware still has the settings. The last mode
+    carries the `boot_id` in which it was chosen, and within that boot ufod always takes it up
+    again, so reconciliation and the watchdog guard it. If it cannot, because the profile was
+    edited or is refused, the firmware values come back.
   - Before restoring at boot, the daemon writes a sentinel with the `boot_id` and removes it
     after a few stable minutes. If it finds a sentinel from an earlier boot, it does not
     restore and records the event.
