@@ -5,8 +5,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   CapabilitiesDto,
+  CurvePointDto,
   DaemonStatus,
   EventDto,
+  FanCurveDto,
   FanEstimateDto,
   ExperimentEndedPayload,
   GKeyDto,
@@ -61,6 +63,9 @@ export const api = {
   getCapabilities: () => call<CapabilitiesDto>("get_capabilities"),
   getLimits: () => call<LimitsDto>("get_limits"),
   getFanEstimates: () => call<FanEstimateDto[]>("get_fan_estimates"),
+  getFanCurves: () => call<FanCurveDto[]>("get_fan_curves"),
+  /** Without points, the default curve comes back. */
+  setFanCurve: (fan: number, sensor: string, points: CurvePointDto[]) => call<void>("set_fan_curve", { fan, sensor, points }),
   listProfiles: () => call<ProfileDto[]>("list_profiles"),
   applyProfile: (name: string) => call<void>("apply_profile", { name }),
   toggleGmode: () => call<void>("toggle_gmode"),

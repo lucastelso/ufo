@@ -71,6 +71,18 @@ export type FanEstimateDto = { fan: number,
  */
 rpm: Array<number | null>, };
 
+export type CurvePointDto = { temperature_c: number, boost_percent: number, };
+
+export type FanCurveDto = { fan: number, 
+/**
+ * `cpu`, `gpu` or `hottest`.
+ */
+sensor: string, points: Array<CurvePointDto>, 
+/**
+ * The user has not changed it.
+ */
+is_default: boolean, };
+
 export type GKeyDto = { 
 /**
  * The user wants it to toggle G-Mode.
