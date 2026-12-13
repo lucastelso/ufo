@@ -70,6 +70,7 @@ pub async fn run(
     roots: &Roots,
 ) -> Vec<Check> {
     let mut checks = vec![daemon_check(daemon).await];
+    checks.extend(g_key_check(daemon).await);
     checks.extend(module_checks(roots));
     checks.push(platform_profile_check(roots));
     checks.push(cpu_floor_check(roots));
@@ -114,6 +115,19 @@ async fn daemon_check(daemon: Option<&Connection>) -> Check {
             Some("start it with `sudo systemctl enable --now ufod`"),
         ),
     }
+}
+
+/// Nothing to say without a daemon, or with one from before the G key.
+async fn g_key_check(daemon: Option<&Connection>) -> Option<Check> {
+    let manager = ManagerProxy::new(daemon?).await.ok()?;
+    let key = manager.get_g_key().await.ok()?;
+    let broken = key.enabled && !key.problem.is_empty();
+    Some(check(
+        "G key",
+        if broken { Level::Warn } else { Level::Info },
+        crate::format::g_key(&key),
+        broken.then_some("restart the daemon with `sudo systemctl restart ufod`"),
+    ))
 }
 
 fn module_checks(roots: &Roots) -> Vec<Check> {

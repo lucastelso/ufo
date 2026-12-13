@@ -92,6 +92,29 @@ pub async fn execute(
             };
             done(out, json, &message)
         }
+        Command::Gmode {
+            action: GmodeAction::Key { value: None },
+        } => {
+            let key = manager.get_g_key().await?;
+            if json {
+                print_json(out, &key)?;
+            } else {
+                writeln!(out, "{}", format::g_key(&key))?;
+            }
+            Ok(true)
+        }
+        Command::Gmode {
+            action: GmodeAction::Key { value: Some(value) },
+        } => {
+            let on = *value == Toggle::On;
+            manager.set_g_key(on).await?;
+            let message = if on {
+                "the G key will toggle G-Mode"
+            } else {
+                "the G key will not toggle G-Mode"
+            };
+            done(out, json, message)
+        }
         Command::Events { since, limit } => {
             let telemetry = TelemetryProxy::new(connection).await?;
             let events = telemetry.events(now_ms() - ms(*since), *limit).await?;
