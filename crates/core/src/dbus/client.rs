@@ -3,9 +3,9 @@
 use zbus::Error;
 
 use super::{
-    CapabilitiesDto, CurvePointDto, ERROR_PREFIX, EventDto, FanCurveDto, FanEstimateDto, GKeyDto,
-    LimitsDto, MetricDto, MetricValueDto, ProfileDto, ProfileSpecDto, SampleDto, SeriesDto,
-    StateDto,
+    CapabilitiesDto, CurvePointDto, ERROR_PREFIX, EventDto, FanCurveDto, FanEstimateDto,
+    FanScaleDto, GKeyDto, LimitsDto, MetricDto, MetricValueDto, ProfileDto, ProfileSpecDto,
+    SampleDto, SeriesDto, StateDto,
 };
 
 #[zbus::proxy(
@@ -18,6 +18,7 @@ pub trait Manager {
     fn get_capabilities(&self) -> zbus::Result<CapabilitiesDto>;
     fn get_limits(&self) -> zbus::Result<LimitsDto>;
     fn get_fan_estimates(&self) -> zbus::Result<Vec<FanEstimateDto>>;
+    fn get_fan_scales(&self) -> zbus::Result<Vec<FanScaleDto>>;
     fn get_fan_curves(&self) -> zbus::Result<Vec<FanCurveDto>>;
     fn set_fan_curve(&self, fan: u8, sensor: &str, points: &[CurvePointDto]) -> zbus::Result<()>;
     fn list_profiles(&self) -> zbus::Result<Vec<ProfileDto>>;

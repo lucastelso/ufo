@@ -340,6 +340,7 @@ pub struct Percent(u8);
 
 impl Percent {
     pub const MAX: u8 = 100;
+    pub const ZERO: Percent = Percent(0);
 
     pub fn new(percent: u8) -> Result<Self, UnitError> {
         if percent > Self::MAX {

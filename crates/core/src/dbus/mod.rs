@@ -165,6 +165,17 @@ pub struct GKeyDto {
     pub problem: String,
 }
 
+/// Where 100 % lies for a fan (ADR-020).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct FanScaleDto {
+    pub fan: u8,
+    /// Raw boost from which the fan runs at full speed: 100 %.
+    pub full_boost: u8,
+    /// RPM at each 5 % of the scale, from 0 to 100 %; `None` where nothing has been measured.
+    pub rpm: Vec<Option<u32>>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CurvePointDto {
