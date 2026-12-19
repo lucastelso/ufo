@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::fan_curve::FanScale;
 use crate::safety::WatchdogPolicy;
 use crate::thermal::{FanId, FanInfo};
 use crate::units::{Celsius, FanBoost, Percent, TemperatureDelta};
@@ -144,8 +145,8 @@ impl FanCurve {
     /// well before the watchdog. The label tells what the fan cools; without one it follows
     /// whatever is hotter.
     pub fn default_for(fan: &FanInfo) -> Self {
-        const CPU: [(u8, u8); 5] = [(60, 0), (70, 10), (80, 25), (87, 40), (90, 100)];
-        const GPU: [(u8, u8); 5] = [(50, 0), (60, 10), (70, 25), (77, 40), (81, 100)];
+        const CPU: [(u8, u8); 4] = [(60, 0), (70, 25), (80, 65), (87, 100)];
+        const GPU: [(u8, u8); 4] = [(50, 0), (60, 25), (70, 65), (77, 100)];
         let label = fan
             .label
             .as_deref()
@@ -185,6 +186,32 @@ impl FanCurve {
         &self.points
     }
 
+    /// The same curve after a change of [`FanScale`]: ufod 0.6.0 stored percentages of the
+    /// kernel's range. Rounded up, so the fan never gets less than it used to.
+    pub fn rescaled_from_kernel(&self, scale: FanScale) -> Self {
+        if scale == FanScale::KERNEL {
+            return self.clone();
+        }
+        let full = u32::from(scale.full().get());
+        let points = self
+            .points
+            .iter()
+            .map(|point| {
+                let raw = FanScale::KERNEL.to_boost(point.boost);
+                let percent = (u32::from(raw.get()) * 100).div_ceil(full).min(100);
+                CurvePoint {
+                    boost: Percent::new(u8::try_from(percent).unwrap_or(Percent::MAX))
+                        .unwrap_or(point.boost),
+                    ..*point
+                }
+            })
+            .collect();
+        Self {
+            points,
+            ..self.clone()
+        }
+    }
+
     /// Boost in percent, interpolated between the points and flat beyond them.
     fn boost_at(&self, degrees: f64) -> f64 {
         let value = |p: &CurvePoint| (f64::from(p.temperature_c), f64::from(p.boost.get()));
@@ -218,57 +245,66 @@ pub struct FanDriver {
 }
 
 impl FanDriver {
-    /// The boost the fan should have after this reading.
+    /// The boost the fan should have after this reading. The curve is in percent of `scale`.
     pub fn next(
         &mut self,
         curve: &FanCurve,
+        scale: FanScale,
         reading: ThermalReading,
         watchdog: &WatchdogPolicy,
         now: Instant,
     ) -> FanBoost {
-        let percent = self.next_percent(curve, reading, watchdog, now);
+        let (percent, guard) = match self.next_percent(curve, reading, watchdog, now) {
+            Some(percent) => (percent, false),
+            None => (Percent::MAX, true),
+        };
         if self.current.is_none_or(|(current, _)| current != percent) {
             self.current = Some((percent, now));
         }
-        Percent::new(percent).map_or(FanBoost::MAX, FanBoost::from_percent)
+        // The guardrails never trust the learned scale: a wrong one must not weaken them.
+        match Percent::new(percent) {
+            Ok(percent) if !guard => scale.to_boost(percent),
+            _ => FanBoost::MAX,
+        }
     }
 
+    /// `None` when a guardrail asks for full boost.
     fn next_percent(
         &mut self,
         curve: &FanCurve,
         reading: ThermalReading,
         watchdog: &WatchdogPolicy,
         now: Instant,
-    ) -> u8 {
+    ) -> Option<u8> {
         let Some(degrees) = curve.sensor.read(reading).map(Celsius::as_degrees) else {
             // Blind, so on the safe side.
             self.smoothed = None;
-            return Percent::MAX;
+            return None;
         };
         let smoothed = self
             .smoothed
             .map_or(degrees, |before| before + (degrees - before) * SMOOTHING);
         self.smoothed = Some(smoothed);
         if near_critical(reading, watchdog) {
-            return Percent::MAX;
+            return None;
         }
         let Some((current, since)) = self.current else {
-            return curve.step_at(smoothed);
+            return Some(curve.step_at(smoothed));
         };
         let held = now.saturating_duration_since(since);
         let wanted = curve.step_at(smoothed);
         if wanted > current {
-            return if held >= RISE_INTERVAL {
+            return Some(if held >= RISE_INTERVAL {
                 wanted
             } else {
                 current
-            };
+            });
         }
         let lower = curve.step_at(smoothed + HYSTERESIS_C);
         if lower < current && held >= FALL_INTERVAL {
-            return lower.max(current.saturating_sub(FALL_PERCENT));
+            return Some(lower.max(current.saturating_sub(FALL_PERCENT)));
         }
-        current
+        Some(current)
     }
 }
 
@@ -320,6 +356,9 @@ mod tests {
         now: Instant,
     }
 
+    /// The G15 5530: full speed from a raw boost of 100.
+    const G15: FanScale = FanScale::new_const(100);
+
     impl Run {
         fn new(values: &[(u8, u8)]) -> Self {
             Self {
@@ -329,16 +368,25 @@ mod tests {
             }
         }
 
-        /// Feeds `reading` for `seconds` and returns the boost in percent after them.
-        fn feed(&mut self, reading: ThermalReading, seconds: u32) -> u8 {
+        /// Feeds `reading` for `seconds` and returns the raw boost after them.
+        fn raw(&mut self, reading: ThermalReading, seconds: u32) -> FanBoost {
             let mut last = FanBoost::MIN;
             for _ in 0..seconds {
                 self.now += Duration::from_secs(1);
-                last = self
-                    .driver
-                    .next(&self.curve, reading, &WatchdogPolicy::default(), self.now);
+                last = self.driver.next(
+                    &self.curve,
+                    G15,
+                    reading,
+                    &WatchdogPolicy::default(),
+                    self.now,
+                );
             }
-            last.to_percent().get()
+            last
+        }
+
+        /// The same, in percent of the scale.
+        fn feed(&mut self, reading: ThermalReading, seconds: u32) -> u8 {
+            G15.to_percent(self.raw(reading, seconds)).get()
         }
     }
 
@@ -365,6 +413,19 @@ mod tests {
         };
         assert!(stored(60).is_ok());
         assert!(stored(0).is_err(), "a stored curve is checked too");
+    }
+
+    #[test]
+    fn curves_of_ufod_0_6_are_rescaled_without_slowing_the_fan() {
+        let old = curve(&[(50, 0), (60, 25), (68, 45), (71, 100)]).unwrap();
+        let new = old.rescaled_from_kernel(G15);
+        let boosts: Vec<u8> = new.points().iter().map(|p| p.boost.get()).collect();
+        assert_eq!(boosts, [0, 64, 100, 100]);
+        assert_eq!(
+            FanCurve::new(new.fan(), new.sensor(), new.points().to_vec()),
+            Ok(new.clone())
+        );
+        assert_eq!(old.rescaled_from_kernel(FanScale::KERNEL), old);
     }
 
     #[test]
@@ -426,7 +487,11 @@ mod tests {
     fn the_curve_cannot_keep_the_fans_slow_when_it_gets_critical() {
         let mut run = Run::new(&[(50, 0), (60, 0)]);
         assert_eq!(run.feed(at(89.0), 30), 0);
-        assert_eq!(run.feed(at(90.0), 1), 100, "5 °C below the 95 °C threshold");
+        assert_eq!(
+            run.raw(at(90.0), 1),
+            FanBoost::MAX,
+            "5 °C below the 95 °C threshold, whatever the scale says"
+        );
         let gpu_hot = ThermalReading {
             gpu: Some(Celsius::from_degrees(82.0).unwrap()),
             ..at(50.0)
@@ -443,8 +508,17 @@ mod tests {
             cpu: None,
             ..at(50.0)
         };
-        assert_eq!(run.feed(blind, 1), 100);
+        assert_eq!(run.raw(blind, 1), FanBoost::MAX);
         assert_eq!(run.feed(at(50.0), 5), 100, "and it comes down slowly");
+
+        let mut run = Run::new(&[(50, 0), (90, 100)]);
+        assert_eq!(run.raw(at(95.0), 1), FanBoost::MAX);
+        let mut run = Run::new(&[(50, 0), (80, 100)]);
+        assert_eq!(
+            run.raw(at(85.0), 1),
+            FanBoost::new(100),
+            "the curve itself stops at full speed"
+        );
 
         let only_cpu = ThermalReading {
             gpu: None,

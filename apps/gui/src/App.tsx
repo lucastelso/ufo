@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, events, inTauri } from "./api";
 import type { CapabilitiesDto, DaemonStatus, LimitsDto, SampleDto, StateDto } from "./bindings";
-import { errorText, reasonLabel, watts } from "./format";
+import { errorText, loadFanScales, reasonLabel, watts } from "./format";
 import { type Key, type Language, type LanguageChoice, resolve, setLanguage, storeChoice, storedChoice, t } from "./i18n";
 import { chooseTheme, storedTheme, type ThemeChoice, useTheme } from "./theme";
 import logo from "../src-tauri/icons/128x128.png";
@@ -79,6 +79,8 @@ export function App({ systemLanguage }: { systemLanguage: Language }) {
     api.getCapabilities().then(setCapabilities).catch(() => undefined);
     api.getLimits().then(setLimits).catch(() => undefined);
     api.getRememberMode().then(setRemember).catch(() => setRemember(null));
+    // Percentages of fan boost are of each fan's own scale.
+    void loadFanScales();
   }, []);
 
   useEffect(() => {

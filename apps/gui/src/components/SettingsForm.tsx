@@ -37,7 +37,7 @@ export function SettingsForm({ capabilities, limits, busy, onTry, onSave }: Prop
     gpu_power_limit_w: gpuPower,
     gpu_locked_clocks: clocks ? { min_mhz: clocks.min, max_mhz: clocks.max } : null,
     fan_boost: fanControl
-      ? Object.entries(fans).map(([fan, pct]) => ({ fan: Number(fan), boost: boostRaw(pct) }))
+      ? Object.entries(fans).map(([fan, pct]) => ({ fan: Number(fan), boost: boostRaw(pct, Number(fan)) }))
       : [],
   };
   const empty = describeSpec(spec) === t("spec.none");
@@ -186,7 +186,7 @@ function FanRow(props: { label: string; enabled: boolean; value: number | undefi
           aria-label={props.label}
           min={0}
           max={100}
-          step={5}
+          step={1}
           disabled={props.value == null}
           value={props.value ?? 50}
           onChange={(e) => props.onChange(Number(e.target.value))}

@@ -1,8 +1,10 @@
-//! Fan speed expected at each boost, learned from what the fans actually did.
+//! Fan speed expected at each boost, learned from what the fans actually did, and the scale in
+//! which people set a boost.
 //!
 //! The kernel documents boost as linear up to 255, but firmwares differ: the G15 5530 already
 //! reaches full speed at 100. Estimates therefore come from measurements, with a reference
-//! curve for machines measured beforehand until the daemon has its own.
+//! curve for machines measured beforehand until the daemon has its own. The same measurements
+//! say where full speed starts, which becomes 100 % (ADR-020).
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -34,6 +36,57 @@ fn reference(model: Option<&str>) -> &'static [(u8, u32)] {
     match model {
         Some(model) if model.contains("Dell G15 5530") => G15_5530,
         _ => &[],
+    }
+}
+
+/// A fan counts as at full speed from this share of its fastest known speed, in per mille.
+const FULL_SPEED_PER_MILLE: u32 = 980;
+
+/// Where full speed starts is rounded up to a multiple of this raw boost, so that it does not
+/// move with every measurement.
+const SCALE_STEP: u8 = 5;
+
+/// Boost in percent of what a fan can do (ADR-020): 0 % is no boost, 100 % the lowest boost at
+/// which the fan already runs at full speed. More than that changes nothing, so it reads as
+/// 100 % too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FanScale {
+    full: FanBoost,
+}
+
+impl FanScale {
+    /// The range of the kernel interface, for a fan nothing is known about.
+    pub const KERNEL: FanScale = FanScale {
+        full: FanBoost::MAX,
+    };
+
+    /// For compile-time constants only: a value below one step fails const evaluation.
+    pub const fn new_const(full: u8) -> Self {
+        assert!(full >= SCALE_STEP, "a scale needs at least one step");
+        Self {
+            full: FanBoost::new(full),
+        }
+    }
+
+    /// `full` below one step would make every percent the same boost.
+    pub fn new(full: FanBoost) -> Self {
+        Self {
+            full: full.max(FanBoost::new(SCALE_STEP)),
+        }
+    }
+
+    pub const fn full(self) -> FanBoost {
+        self.full
+    }
+
+    pub fn to_boost(self, percent: Percent) -> FanBoost {
+        let scaled = (u32::from(percent.get()) * u32::from(self.full.get()) + 50) / 100;
+        FanBoost::new(u8::try_from(scaled).unwrap_or(u8::MAX))
+    }
+
+    pub fn to_percent(self, boost: FanBoost) -> Percent {
+        Percent::ratio_clamped(u32::from(boost.get()), u32::from(self.full.get()))
+            .unwrap_or(Percent::ZERO)
     }
 }
 
@@ -107,8 +160,41 @@ impl FanLearner {
         })
     }
 
-    /// RPM expected at each step of [`ESTIMATE_STEP_PERCENT`]; `None` below the lowest boost
-    /// known for the fan.
+    /// The lowest boost at which the fan reaches full speed, as far as it is known.
+    pub fn scale(&self, fan: FanId, max_rpm: Option<Rpm>) -> FanScale {
+        let points = self.curve(fan, max_rpm);
+        let Some(&(_, fastest)) = points.last() else {
+            return FanScale::KERNEL;
+        };
+        let full_speed = |rpm: u32| {
+            u64::from(rpm) * 1000 >= u64::from(fastest) * u64::from(FULL_SPEED_PER_MILLE)
+        };
+        let full = (0..=u8::MAX)
+            .find(|boost| interpolate(&points, *boost).is_some_and(full_speed))
+            .unwrap_or(u8::MAX);
+        let rounded = u32::from(full).div_ceil(u32::from(SCALE_STEP)) * u32::from(SCALE_STEP);
+        FanScale::new(FanBoost::new(u8::try_from(rounded).unwrap_or(u8::MAX)))
+    }
+
+    /// RPM expected at each step of [`ESTIMATE_STEP_PERCENT`] of `scale`; `None` below the lowest
+    /// boost known for the fan.
+    pub fn estimates_on(
+        &self,
+        fan: FanId,
+        max_rpm: Option<Rpm>,
+        scale: FanScale,
+    ) -> Vec<Option<u32>> {
+        let points = self.curve(fan, max_rpm);
+        (0..=100)
+            .step_by(usize::from(ESTIMATE_STEP_PERCENT))
+            .map(|percent: u8| {
+                interpolate(&points, scale.to_boost(Percent::new(percent).ok()?).get())
+            })
+            .collect()
+    }
+
+    /// RPM expected at each step of [`ESTIMATE_STEP_PERCENT`] of the kernel's range; `None` below
+    /// the lowest boost known for the fan. Kept for clients from before [`FanScale`].
     pub fn estimates(&self, fan: FanId, max_rpm: Option<Rpm>) -> Vec<Option<u32>> {
         let points = self.curve(fan, max_rpm);
         (0..=100)
@@ -195,6 +281,58 @@ mod tests {
         assert_eq!(estimates[5], Some(4060), "25 %");
         assert_eq!(estimates[8], Some(5000), "40 %");
         assert_eq!(estimates[20], Some(5000), "not the lower reported maximum");
+    }
+
+    #[test]
+    fn full_speed_is_100_percent() {
+        let learner = FanLearner::new(G15, FanMeasurements::default());
+        let scale = learner.scale(fan(), Some(rpm(4800)));
+        assert_eq!(scale.full(), FanBoost::new(100));
+        let on_scale = learner.estimates_on(fan(), Some(rpm(4800)), scale);
+        assert_eq!(on_scale.len(), 21);
+        assert_eq!((on_scale[0], on_scale[20]), (Some(2300), Some(5000)));
+        assert!(
+            on_scale[19] < on_scale[20],
+            "every step still speeds the fan up"
+        );
+
+        let percent = |value: u8| Percent::new(value).unwrap();
+        assert_eq!(scale.to_boost(percent(50)), FanBoost::new(50));
+        assert_eq!(
+            scale.to_percent(FanBoost::new(179)),
+            percent(100),
+            "beyond full speed"
+        );
+        for value in 0..=100 {
+            assert_eq!(
+                scale.to_percent(scale.to_boost(percent(value))),
+                percent(value)
+            );
+        }
+        assert_eq!(FanScale::KERNEL.to_boost(percent(40)), FanBoost::new(102));
+        assert_eq!(FanScale::new(FanBoost::new(0)).full(), FanBoost::new(5));
+    }
+
+    #[test]
+    fn the_scale_follows_what_the_fans_do() {
+        let unknown = FanLearner::new(Some("Dell G16"), FanMeasurements::default());
+        assert_eq!(unknown.scale(fan(), Some(rpm(4800))), FanScale::KERNEL);
+
+        let mut learner = FanLearner::new(Some("Dell G16"), FanMeasurements::default());
+        let t0 = Instant::now();
+        hold(&mut learner, 0, 2000, t0, 30);
+        hold(&mut learner, 120, 4400, t0 + Duration::from_secs(31), 30);
+        hold(&mut learner, 160, 4420, t0 + Duration::from_secs(62), 30);
+        assert_eq!(
+            learner.scale(fan(), None).full(),
+            FanBoost::new(120),
+            "4400 RPM is within 2 % of 4420"
+        );
+        assert_eq!(
+            learner.scale(fan(), Some(rpm(6000))).full(),
+            FanBoost::new(250),
+            "a reported maximum nobody reached keeps the scale long"
+        );
     }
 
     #[test]

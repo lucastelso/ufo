@@ -70,7 +70,7 @@ as keyd, also take the G key.
 ### Fan curves
 
 As soon as ufo controls the fans, each one either has the boost you set or follows its curve. Draw
-the curves under **Live control → Fan curves**, or with `ufoctl curve set 1 60=0% 75=20% 85=40%`.
+the curves under **Live control → Fan curves**, or with `ufoctl curve set 1 60=0% 75=50% 85=100%`.
 To use them on every fan, turn on **Use ufo's fan curves** (`ufoctl set --thermal custom`). Near the
 watchdog threshold the fans run at full boost whatever the curve says, and when ufod stops, the
 firmware takes over again.
@@ -293,8 +293,9 @@ journalctl -u ufod --since -1min
 ufoctl set --auto
 ```
 
-Expected: boost and RPM rise with the CPU temperature and come down slowly afterwards. After the
-kill the journal says that the firmware controls the fans again, and the restarted ufod takes the
+Expected: boost and RPM rise with the CPU temperature and come down slowly afterwards; at 100 % the
+raw boost in `ufoctl status` is about 100 on the G15 5530, not 255. In Live control, each fan
+slider moves in steps of 1 % from about 2300 to about 5000 RPM. After the kill the journal says that the firmware controls the fans again, and the restarted ufod takes the
 mode up once more.
 
 ### 6.10 System

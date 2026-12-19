@@ -3,8 +3,10 @@
 
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
 use ufo_core::cooling::{CurvePoint, CurveSensor, FanCurve};
-use ufo_core::dbus::{CurvePointDto, FanCurveDto};
+use ufo_core::dbus::{CurvePointDto, FanCurveDto, FanScaleDto};
+use ufo_core::fan_curve::FanScale;
 use ufo_core::hal::Hardware;
 use ufo_core::thermal::{FanId, FanInfo};
 use ufo_core::units::Percent;
@@ -16,7 +18,86 @@ use crate::transaction;
 /// A value the firmware refuses to keep is not written more often than this.
 const REWRITE_INTERVAL: Duration = Duration::from_secs(5);
 
+/// `cooling-curves.json` since ufod 0.7.0. The 0.6.0 file was the list alone, in percent of the
+/// kernel's range.
+#[derive(Debug, Serialize, Deserialize)]
+struct CurvesFile {
+    version: u32,
+    curves: Vec<FanCurve>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum StoredCurves {
+    Current(CurvesFile),
+    Kernel(Vec<FanCurve>),
+}
+
+/// Curves read at startup, before the scales are known.
+#[derive(Debug, Default)]
+pub(super) enum LoadedCurves {
+    #[default]
+    None,
+    Current(Vec<FanCurve>),
+    Kernel(Vec<FanCurve>),
+}
+
+const CURVES_VERSION: u32 = 2;
+
+fn save_curves(path: &Path, curves: &[FanCurve]) -> anyhow::Result<()> {
+    persist::write_json(
+        path,
+        &CurvesFile {
+            version: CURVES_VERSION,
+            curves: curves.to_vec(),
+        },
+    )
+}
+
 impl Control {
+    pub(super) fn scale(&self, fan: FanId) -> FanScale {
+        self.scales.get(&fan).copied().unwrap_or(FanScale::KERNEL)
+    }
+
+    /// Where 100 % lies for each fan, from what the fans did so far (ADR-020).
+    pub(super) fn refresh_scales(&mut self) {
+        let scales: BTreeMap<FanId, FanScale> = self
+            .fans
+            .iter()
+            .filter(|fan| fan.boost_writable)
+            .map(|fan| (fan.id, self.fan_learner.scale(fan.id, fan.max_rpm)))
+            .collect();
+        for (fan, scale) in &scales {
+            if self.scales.get(fan) != Some(scale) {
+                tracing::info!(
+                    "fan {fan} reaches full speed at a boost of {}",
+                    scale.full()
+                );
+            }
+        }
+        self.scales = scales;
+    }
+
+    /// Takes the curves read at startup; those of ufod 0.6.0 are converted once the scales are
+    /// known.
+    pub(super) fn adopt_curves(&mut self, loaded: LoadedCurves) {
+        self.curves = match loaded {
+            LoadedCurves::None => Vec::new(),
+            LoadedCurves::Current(curves) => curves,
+            LoadedCurves::Kernel(curves) => {
+                let converted: Vec<FanCurve> = curves
+                    .iter()
+                    .map(|curve| curve.rescaled_from_kernel(self.scale(curve.fan())))
+                    .collect();
+                match save_curves(&self.files.cooling_curves(), &converted) {
+                    Ok(()) => tracing::info!("fan curves converted to the scale of each fan"),
+                    Err(error) => tracing::warn!("converted fan curves not saved: {error:#}"),
+                }
+                converted
+            }
+        };
+    }
+
     fn curve(&self, fan: &FanInfo) -> FanCurve {
         self.curves
             .iter()
@@ -91,10 +172,11 @@ impl Inner {
                 continue;
             }
             let curve = ctl.curve(&fan);
+            let scale = ctl.scale(fan.id);
             let driven = ctl.drivers.entry(fan.id).or_default();
             let boost = driven
                 .driver
-                .next(&curve, reading, &ctl.policy.watchdog, now)
+                .next(&curve, scale, reading, &ctl.policy.watchdog, now)
                 .max(ctl.policy.fans.custom_min_boost);
             let observed = snapshot
                 .fans
@@ -124,6 +206,22 @@ impl Inner {
             }
             Err(error) => tracing::warn!("fan curve not applied: {error:#}"),
         }
+    }
+
+    pub(crate) async fn fan_scales(&self) -> Vec<FanScaleDto> {
+        let ctl = self.control.lock().await;
+        ctl.fans
+            .iter()
+            .filter(|fan| fan.boost_writable)
+            .map(|fan| {
+                let scale = ctl.scale(fan.id);
+                FanScaleDto {
+                    fan: fan.id.channel(),
+                    full_boost: scale.full().get(),
+                    rpm: ctl.fan_learner.estimates_on(fan.id, fan.max_rpm, scale),
+                }
+            })
+            .collect()
     }
 
     pub(crate) async fn fan_curves(&self) -> Vec<FanCurveDto> {
@@ -182,7 +280,7 @@ impl Inner {
         let mut curves = ctl.curves.clone();
         curves.retain(|c| c.fan() != fan);
         curves.extend(curve);
-        persist::write_json(&ctl.files.cooling_curves(), &curves)
+        save_curves(&ctl.files.cooling_curves(), &curves)
             .map_err(|e| UfoError::Internal(format!("{e:#}")))?;
         ctl.curves = curves;
         // The next sample applies the new curve at once instead of easing into it.
@@ -226,11 +324,23 @@ pub fn release_fans(
 }
 
 /// Curves the user drew, valid or not at all.
-pub(super) fn load_curves(path: &Path) -> Vec<FanCurve> {
-    persist::read_json(path)
-        .unwrap_or_else(|error| {
+pub(super) fn load_curves(path: &Path) -> LoadedCurves {
+    match persist::read_json::<StoredCurves>(path) {
+        Ok(None) => LoadedCurves::None,
+        Ok(Some(StoredCurves::Current(file))) if file.version == CURVES_VERSION => {
+            LoadedCurves::Current(file.curves)
+        }
+        Ok(Some(StoredCurves::Current(file))) => {
+            tracing::warn!(
+                "fan curves of an unknown version {} ignored, using the default ones",
+                file.version
+            );
+            LoadedCurves::None
+        }
+        Ok(Some(StoredCurves::Kernel(curves))) => LoadedCurves::Kernel(curves),
+        Err(error) => {
             tracing::warn!("fan curves ignored, using the default ones: {error:#}");
-            None
-        })
-        .unwrap_or_default()
+            LoadedCurves::None
+        }
+    }
 }

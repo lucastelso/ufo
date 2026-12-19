@@ -134,10 +134,11 @@ fn learn_fans(ctl: &mut Control, snapshot: &HardwareSnapshot, now: Instant) {
             ctl.fan_learner.observe(fan.id, boost, rpm, now);
         }
     }
-    if let Some(measurements) = ctl.fan_learner.take_unsaved()
-        && let Err(error) = persist::write_json(&ctl.files.fan_measurements(), &measurements)
-    {
-        tracing::warn!("fan measurements not saved: {error:#}");
+    if let Some(measurements) = ctl.fan_learner.take_unsaved() {
+        if let Err(error) = persist::write_json(&ctl.files.fan_measurements(), &measurements) {
+            tracing::warn!("fan measurements not saved: {error:#}");
+        }
+        ctl.refresh_scales();
     }
 }
 

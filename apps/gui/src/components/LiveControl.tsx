@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
-import type { CapabilitiesDto, FanEstimateDto, FanInfoDto, LimitsDto, ProfileSpecDto, SampleDto, StateDto } from "../bindings";
-import { boostPercent, boostRaw, errorText, rpm, value, watts } from "../format";
+import type { CapabilitiesDto, FanScaleDto, FanInfoDto, LimitsDto, ProfileSpecDto, SampleDto, StateDto } from "../bindings";
+import { SPEED_STEP, boostPercent, boostRaw, errorText, expectedRpm, fanSpeeds, loadFanScales, rpm, value, watts } from "../format";
 import { t } from "../i18n";
 import { Choice, Slider, Switch } from "./controls";
 import { FanCurves } from "./FanCurves";
@@ -35,8 +35,6 @@ interface Draft {
 
 type Status = "applying" | "direct" | "experiment" | "released" | null;
 
-/** The daemon estimates fan speeds at every 5 % of boost. */
-const FAN_STEP = 5;
 
 const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const CLOCK_MIN_MHZ = 300;
@@ -46,7 +44,7 @@ function fromSpec(spec: ProfileSpecDto | null | undefined, curves = false): Draf
   const custom = spec?.thermal_profile === "custom";
   return {
     curves: custom && (curves || spec.fan_boost.length === 0),
-    fans: Object.fromEntries((spec?.fan_boost ?? []).map((f) => [f.fan, boostPercent(f.boost)])),
+    fans: Object.fromEntries((spec?.fan_boost ?? []).map((f) => [f.fan, boostPercent(f.boost, f.fan)])),
     cpu: spec?.cpu_limits ? { pl1: spec.cpu_limits.pl1_w, pl2: spec.cpu_limits.pl2_w } : null,
     gpuPower: spec?.gpu_power_limit_w ?? null,
     gpuClockMax: spec?.gpu_locked_clocks?.max_mhz ?? null,
@@ -58,7 +56,7 @@ function fromSpec(spec: ProfileSpecDto | null | undefined, curves = false): Draf
 function toSpec(draft: Draft): ProfileSpecDto {
   const fan_boost = Object.entries(draft.fans)
     .filter(([, pct]) => pct > 0)
-    .map(([fan, pct]) => ({ fan: Number(fan), boost: boostRaw(pct) }))
+    .map(([fan, pct]) => ({ fan: Number(fan), boost: boostRaw(pct, Number(fan)) }))
     .sort((a, b) => a.fan - b.fan);
   return {
     thermal_profile: fan_boost.length > 0 || draft.curves ? "custom" : draft.baseProfile,
@@ -78,10 +76,8 @@ function fanChange(now: number | null, expected: number | null): string {
   return change === 0 ? "" : ` → ${change > 0 ? "+" : "−"}${rpm(Math.abs(change))}`;
 }
 
-function FanSlider({ fan, speeds, now, boost, curve, contended, disabled, onCommit }: {
+function FanSlider({ fan, now, boost, curve, contended, disabled, onCommit }: {
   fan: FanInfoDto;
-  /** Estimated RPM at each step of boost. */
-  speeds: (number | null)[];
   now: number | null;
   boost: number;
   /** On automatic, the fan follows its curve: the boost in percent right now. */
@@ -90,17 +86,19 @@ function FanSlider({ fan, speeds, now, boost, curve, contended, disabled, onComm
   disabled: boolean;
   onCommit: (boost: number) => void;
 }) {
+  const speeds = fanSpeeds(fan.id);
   const slowest = speeds[0];
   const fastest = speeds.at(-1);
-  const fullAt = fastest == null ? null : speeds.indexOf(fastest) * FAN_STEP;
+  // 100 % is full speed, unless the daemon is too old to know where that starts.
+  const fullAt = fastest == null ? null : speeds.indexOf(fastest) * SPEED_STEP;
   // On automatic the speed follows the temperature, so there is nothing to estimate.
-  const expected = (v: number) => (v > 0 ? (speeds[Math.round(v / FAN_STEP)] ?? null) : null);
+  const expected = (v: number) => (v > 0 ? expectedRpm(fan.id, v) : null);
   return (
     <Slider
       label={fan.label ?? `Fan ${fan.id}`}
       min={0}
       max={100}
-      step={FAN_STEP}
+      step={1}
       value={boost}
       disabled={disabled}
       display={(v) => {
@@ -133,16 +131,18 @@ export function LiveControl({ state, capabilities, limits, latest, remember, onR
   const [status, setStatus] = useState<Status>(null);
   const [name, setName] = useState("");
   const applying = useRef(false);
-  const [estimates, setEstimates] = useState<FanEstimateDto[]>([]);
+  const [scales, setScales] = useState<FanScaleDto[]>([]);
+  const scalesKey = JSON.stringify(scales.map((s) => s.full_boost));
 
-  // Follow changes made elsewhere (a profile, the CLI, the watchdog), but not mid-request.
+  // Follow changes made elsewhere (a profile, the CLI, the watchdog), but not mid-request. A new
+  // scale changes the percentages of the same settings.
   useEffect(() => {
     if (!applying.current) setDraft((before) => fromSpec(seed, before.curves));
-  }, [seedKey]);
+  }, [seedKey, scalesKey]);
 
-  // ufod refines the estimates as it watches the fans; an older daemon has none.
+  // ufod refines the scales and estimates as it watches the fans.
   useEffect(() => {
-    api.getFanEstimates().then(setEstimates).catch(() => setEstimates([]));
+    loadFanScales().then(setScales);
   }, [seedKey]);
 
   useEffect(() => {
@@ -247,10 +247,9 @@ export function LiveControl({ state, capabilities, limits, latest, remember, onR
             <FanSlider
               key={fan.id}
               fan={fan}
-              speeds={estimates.find((e) => e.fan === fan.id)?.rpm ?? []}
               now={value(latest, `fan.${fan.id}.rpm`)}
               boost={draft.fans[fan.id] ?? 0}
-              curve={spec.thermal_profile === "custom" ? boostPercent(state?.fan_boost.find((f) => f.fan === fan.id)?.boost ?? 0) : null}
+              curve={spec.thermal_profile === "custom" ? boostPercent(state?.fan_boost.find((f) => f.fan === fan.id)?.boost ?? 0, fan.id) : null}
               contended={contended.has(`fan_boost.${fan.id}`)}
               disabled={locked}
               onCommit={(v) => apply({ ...draft, fans: { ...draft.fans, [fan.id]: v } })}
@@ -385,7 +384,7 @@ export function LiveControl({ state, capabilities, limits, latest, remember, onR
 
       <FanCurves
         fans={fans}
-        estimates={estimates}
+        scales={scales}
         limits={limits}
         latest={latest}
         disabled={!state || state.observe_only}

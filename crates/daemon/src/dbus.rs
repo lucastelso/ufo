@@ -7,8 +7,9 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use ufo_core::dbus::{
-    CapabilitiesDto, CurvePointDto, EventDto, FanCurveDto, FanEstimateDto, GKeyDto, LimitsDto,
-    MetricDto, MetricValueDto, ProfileDto, ProfileSpecDto, SampleDto, SeriesDto, StateDto,
+    CapabilitiesDto, CurvePointDto, EventDto, FanCurveDto, FanEstimateDto, FanScaleDto, GKeyDto,
+    LimitsDto, MetricDto, MetricValueDto, ProfileDto, ProfileSpecDto, SampleDto, SeriesDto,
+    StateDto,
 };
 use ufo_core::profile::ProfileSpec;
 use ufo_telemetry::{Granularity, MetricKey, TelemetryError, Timestamp};
@@ -88,6 +89,12 @@ impl ManagerIface {
     /// Speed each fan is expected to reach at every 5 % of boost, from 0 to 100 %.
     async fn get_fan_estimates(&self) -> Result<Vec<FanEstimateDto>, UfoError> {
         self.inner.fan_estimates().await
+    }
+
+    /// Where 100 % lies for every fan that takes a boost: the raw boost at which it reaches full
+    /// speed, and the speed expected at every 5 % of that scale.
+    async fn get_fan_scales(&self) -> Vec<FanScaleDto> {
+        self.inner.fan_scales().await
     }
 
     /// Curve of every fan that takes a boost. In the `custom` profile, the ones without a boost

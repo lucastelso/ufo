@@ -9,9 +9,9 @@ use ts_rs::{Config, TS};
 use ufo_core::dbus::{
     ActiveProfileDto, AgentDto, CapabilitiesDto, ClockRangeDto, CpuLimitsDto,
     CpuPowerCapabilitiesDto, CurvePointDto, EventDto, ExperimentDto, FanBoostDto, FanCurveDto,
-    FanEstimateDto, FanInfoDto, GKeyDto, GpuCapabilitiesDto, GpuStateDto, LimitsDto, MetricDto,
-    MetricValueDto, PointDto, ProfileDto, ProfileSpecDto, RaplLimitsDto, SampleDto, SeriesDto,
-    StateDto, WatchdogDto, WattRangeDto,
+    FanEstimateDto, FanInfoDto, FanScaleDto, GKeyDto, GpuCapabilitiesDto, GpuStateDto, LimitsDto,
+    MetricDto, MetricValueDto, PointDto, ProfileDto, ProfileSpecDto, RaplLimitsDto, SampleDto,
+    SeriesDto, StateDto, WatchdogDto, WattRangeDto,
 };
 use ufo_gui::bridge::{
     DaemonStatus, ExperimentEndedPayload, ManualOutcome, OverridePayload, UiError, WatchdogPayload,
@@ -34,6 +34,7 @@ fn generate() -> String {
         StateDto::decl(&cfg),
         FanInfoDto::decl(&cfg),
         FanEstimateDto::decl(&cfg),
+        FanScaleDto::decl(&cfg),
         CurvePointDto::decl(&cfg),
         FanCurveDto::decl(&cfg),
         GKeyDto::decl(&cfg),

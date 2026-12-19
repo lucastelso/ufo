@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use clap::Args;
 use ufo_core::dbus::{ClockRangeDto, CpuLimitsDto, CurvePointDto, FanBoostDto, ProfileSpecDto};
-use ufo_core::units::{FanBoost, Percent};
+use ufo_core::units::Percent;
+
+use crate::scales::Scales;
 
 #[derive(Debug, Clone, Default, PartialEq, Args)]
 pub struct SpecArgs {
@@ -100,8 +102,24 @@ pub struct ManualFan {
     pub boost: Option<u8>,
 }
 
+/// One `--fan` as typed: a percentage of the fan's scale, or `None` for automatic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FanLevel {
+    pub fan: u8,
+    pub percent: Option<Percent>,
+}
+
+impl FanLevel {
+    pub fn resolve(self, scales: &Scales) -> ManualFan {
+        ManualFan {
+            fan: self.fan,
+            boost: self.percent.map(|p| scales.of(self.fan).to_boost(p).get()),
+        }
+    }
+}
+
 /// `FAN=PERCENT` (`1=50%`, `1=50`) or `FAN=auto`.
-pub fn parse_fan_percent(value: &str) -> Result<ManualFan, String> {
+pub fn parse_fan_percent(value: &str) -> Result<FanLevel, String> {
     let (fan, level) = value
         .split_once('=')
         .ok_or_else(|| format!("expected FAN=PERCENT or FAN=auto, got {value:?}"))?;
@@ -111,7 +129,7 @@ pub fn parse_fan_percent(value: &str) -> Result<ManualFan, String> {
         .map_err(|_| format!("{fan:?} is not a fan number"))?;
     let level = level.trim();
     if level.eq_ignore_ascii_case("auto") {
-        return Ok(ManualFan { fan, boost: None });
+        return Ok(FanLevel { fan, percent: None });
     }
     let percent = level
         .strip_suffix('%')
@@ -121,9 +139,9 @@ pub fn parse_fan_percent(value: &str) -> Result<ManualFan, String> {
         .ok()
         .and_then(|p| Percent::new(p).ok())
         .ok_or_else(|| format!("{level:?} is not a percentage between 0 and 100"))?;
-    Ok(ManualFan {
+    Ok(FanLevel {
         fan,
-        boost: Some(FanBoost::from_percent(percent).get()),
+        percent: Some(percent),
     })
 }
 
@@ -205,6 +223,8 @@ pub fn parse_span(value: &str) -> Result<Duration, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ufo_core::fan_curve::FanScale;
+    use ufo_core::units::FanBoost;
 
     #[test]
     fn flags_become_a_spec() {
@@ -231,23 +251,28 @@ mod tests {
     }
 
     #[test]
-    fn fans_are_set_in_percent_or_handed_back() {
+    fn fans_are_set_in_percent_of_their_scale_or_handed_back() {
+        let g15: Scales = [(1, FanScale::new(FanBoost::new(100)))]
+            .into_iter()
+            .collect();
+        let resolved = |value: &str| parse_fan_percent(value).map(|level| level.resolve(&g15));
         assert_eq!(
-            parse_fan_percent("1=50%"),
+            resolved("1=50%"),
             Ok(ManualFan {
                 fan: 1,
-                boost: Some(128)
+                boost: Some(50)
             })
         );
         assert_eq!(
-            parse_fan_percent("2=100"),
+            resolved("2=100"),
             Ok(ManualFan {
                 fan: 2,
                 boost: Some(255)
-            })
+            }),
+            "a fan without a known scale"
         );
         assert_eq!(
-            parse_fan_percent("2=AUTO"),
+            resolved("2=AUTO"),
             Ok(ManualFan {
                 fan: 2,
                 boost: None

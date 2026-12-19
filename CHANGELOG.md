@@ -9,6 +9,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **100 % fan boost is now full speed.** It used to be the kernel's 255, while the Dell G15 5530
+  already runs at full speed from about 100, so most of every fan slider changed nothing. Each fan
+  now has its own scale, measured by ufod: 0 % is the lowest speed the firmware allows and 100 %
+  is full speed. Sliders move in steps of 1 %. Profiles keep their speeds.
+- Fan curves from 0.6.0 are converted to the new scale without slowing any fan down. The default
+  curves reach full speed at the same temperatures as before.
+
+### Added
+
+- D-Bus: `GetFanScales`.
+
 ## [0.6.0] - 2026-12-13
 
 ### Added

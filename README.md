@@ -124,7 +124,7 @@ ufoctl doctor                        # common problems: AWCC, tuned, missing mod
 ufoctl gmode toggle                  # or press the G key
 ufoctl set --fan 1=50% --fan 2=50%   # live, like AWCC: applies at once
 ufoctl set --pl1 35 --pl2 45         # adds CPU limits to the fans
-ufoctl curve set 1 60=0% 75=20% 85=40%   # what fan 1 does on automatic
+ufoctl curve set 1 60=0% 75=50% 85=100%  # what fan 1 does on automatic; 100 % is full speed
 ufoctl set --auto                    # everything back to the firmware
 ufoctl experiment start --pl1 35 --pl2 45 --timeout 60   # rolls back unless you keep it
 ufoctl profile save chill --pl1 35 --pl2 45

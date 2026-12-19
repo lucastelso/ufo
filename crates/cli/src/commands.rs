@@ -16,6 +16,7 @@ use crate::args::{
 };
 use crate::format;
 use crate::proxy::{ExperimentEndedStream, ManagerProxy, TelemetryProxy};
+use crate::scales::Scales;
 use crate::spec::merge_manual;
 
 /// Whether `experiment start` and `profile try` may ask for confirmation on the terminal.
@@ -168,6 +169,7 @@ pub async fn execute(
             timeout,
             no_wait,
         } => {
+            let scales = Scales::fetch(&manager).await;
             let dto = if *auto {
                 ProfileSpecDto::default()
             } else {
@@ -183,7 +185,8 @@ pub async fn execute(
                     .active_profile
                     .map(|a| a.spec)
                     .unwrap_or_default();
-                merge_manual(&current, &spec.to_dto(), fans)
+                let fans: Vec<_> = fans.iter().map(|level| level.resolve(&scales)).collect();
+                merge_manual(&current, &spec.to_dto(), &fans)
             };
             // Subscribed before the call, so an immediate rollback is not missed.
             let ended = manager.receive_experiment_ended().await?;
@@ -194,7 +197,7 @@ pub async fn execute(
                         writeln!(
                             out,
                             "applied beyond the factory values: {}",
-                            format::describe_spec(&dto)
+                            format::describe_spec(&dto, &scales)
                         )?;
                     }
                     let interaction = if *no_wait {
@@ -212,7 +215,7 @@ pub async fn execute(
                 _ => done(
                     out,
                     json,
-                    &format!("applied: {}", format::describe_spec(&dto)),
+                    &format!("applied: {}", format::describe_spec(&dto, &scales)),
                 ),
             }
         }
@@ -279,7 +282,11 @@ async fn profile(
             if json {
                 print_json(out, &profiles)?;
             } else {
-                write!(out, "{}", format::profiles(&profiles))?;
+                write!(
+                    out,
+                    "{}",
+                    format::profiles(&profiles, &Scales::fetch(manager).await)
+                )?;
             }
             Ok(true)
         }
@@ -293,7 +300,12 @@ async fn profile(
             if json {
                 print_json(out, &profile)?;
             } else {
-                write!(out, "{}", format::profiles(std::slice::from_ref(&profile)))?;
+                let scales = Scales::fetch(manager).await;
+                write!(
+                    out,
+                    "{}",
+                    format::profiles(std::slice::from_ref(&profile), &scales)
+                )?;
             }
             Ok(true)
         }
@@ -363,7 +375,8 @@ async fn experiment(
             let dto = spec.to_dto();
             let id = manager.start_experiment(&dto, timeout.unwrap_or(0)).await?;
             if !json {
-                writeln!(out, "applied: {}", format::describe_spec(&dto))?;
+                let scales = Scales::fetch(manager).await;
+                writeln!(out, "applied: {}", format::describe_spec(&dto, &scales))?;
             }
             let interaction = if *no_wait {
                 Interaction::NoWait

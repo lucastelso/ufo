@@ -48,6 +48,7 @@ pub fn run(webkit_workaround: bool) -> ExitCode {
             commands::get_capabilities,
             commands::get_limits,
             commands::get_fan_estimates,
+            commands::get_fan_scales,
             commands::get_fan_curves,
             commands::set_fan_curve,
             commands::list_profiles,

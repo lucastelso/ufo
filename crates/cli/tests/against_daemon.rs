@@ -250,12 +250,13 @@ async fn set_changes_fans_and_power_live_and_auto_hands_them_back() {
     let fans = output(&setup, &["set", "--fan", "1=50%"]).await;
     assert_eq!(
         fans.trim(),
-        "applied: profile custom, fan 1 boost 128 (50 %)",
-        "{fans}"
+        "applied: profile custom, fan 1 boost 50 (50 %)",
+        "half of the G15 5530's range, which ends at 100: {fans}"
     );
+    assert_eq!(setup.mock.with_state(|s| s.fans[0].boost.get()), 50);
     let both = output(&setup, &["set", "--pl1", "30", "--pl2", "40"]).await;
     assert!(both.contains("PL1 30 W / PL2 40 W"), "{both}");
-    assert!(both.contains("fan 1 boost 128"), "fans are kept: {both}");
+    assert!(both.contains("fan 1 boost 50"), "fans are kept: {both}");
     let status = output(&setup, &["status"]).await;
     assert!(status.contains("profile     custom"), "{status}");
 
@@ -286,7 +287,7 @@ async fn fan_curves_are_shown_drawn_and_reset() {
     let show = async || output(&setup, &["curve", "show"]).await;
     let default = show().await;
     assert!(
-        default.contains("fan 2  follows gpu (default): 50 °C 0 %, 60 °C 10 %"),
+        default.contains("fan 2  follows gpu (default): 50 °C 0 %, 60 °C 25 %"),
         "{default}"
     );
     output(&setup, &["curve", "set", "2", "40=10%", "80=50"]).await;
