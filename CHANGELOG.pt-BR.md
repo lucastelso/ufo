@@ -18,6 +18,8 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
   rotações.
 - As curvas de ventoinha da 0.6.0 são convertidas para a escala nova sem deixar nenhuma ventoinha
   mais lenta. As curvas padrão chegam à rotação máxima nas mesmas temperaturas de antes.
+- Novo ícone: o disco voador mantém a ventoinha embaixo e ganha um domo de vidro com um alien
+  pequeno no comando.
 
 ### Adicionado
 

@@ -17,6 +17,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   is full speed. Sliders move in steps of 1 %. Profiles keep their speeds.
 - Fan curves from 0.6.0 are converted to the new scale without slowing any fan down. The default
   curves reach full speed at the same temperatures as before.
+- New icon: the saucer keeps its fan underneath and gets a glass dome with a small alien at the
+  controls.
 
 ### Added
 
