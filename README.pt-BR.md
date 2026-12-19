@@ -127,7 +127,7 @@ ufoctl doctor                        # problemas comuns: AWCC, tuned, módulos f
 ufoctl gmode toggle                  # ou aperte a tecla G
 ufoctl set --fan 1=50% --fan 2=50%   # ao vivo, como no AWCC: aplica na hora
 ufoctl set --pl1 35 --pl2 45         # soma limites de CPU às ventoinhas
-ufoctl curve set 1 60=0% 75=20% 85=40%   # o que a ventoinha 1 faz no automático
+ufoctl curve set 1 60=0% 75=50% 85=100%  # o que a ventoinha 1 faz no automático; 100% é a rotação máxima
 ufoctl set --auto                    # tudo de volta ao firmware
 ufoctl experiment start --pl1 35 --pl2 45 --timeout 60   # volta atrás se você não confirmar
 ufoctl profile save frio --pl1 35 --pl2 45

@@ -71,7 +71,7 @@ si, como o keyd, ficam também com a tecla G.
 
 Assim que o ufo controla as ventoinhas, cada uma tem o reforço que você definiu ou segue a própria
 curva. Desenhe as curvas em **Controle ao vivo → Curvas das ventoinhas**, ou com
-`ufoctl curve set 1 60=0% 75=20% 85=40%`. Para usá-las em todas, ligue **Usar as curvas do ufo**
+`ufoctl curve set 1 60=0% 75=50% 85=100%`. Para usá-las em todas, ligue **Usar as curvas do ufo**
 (`ufoctl set --thermal custom`). Perto do limite do watchdog as ventoinhas vão ao reforço máximo,
 diga a curva o que disser, e quando o ufod para, o firmware reassume.
 
@@ -296,7 +296,9 @@ journalctl -u ufod --since -1min
 ufoctl set --auto
 ```
 
-Esperado: o reforço e a rotação sobem com a temperatura da CPU e depois descem devagar. Após o kill,
+Esperado: o reforço e a rotação sobem com a temperatura da CPU e depois descem devagar; em 100%, o
+reforço bruto em `ufoctl status` fica em cerca de 100 no G15 5530, não em 255. No Controle ao vivo,
+cada slider de ventoinha anda de 1 em 1%, de cerca de 2300 a cerca de 5000 RPM. Após o kill,
 o journal diz que o firmware controla as ventoinhas de novo, e o ufod reiniciado reassume o modo.
 
 ### 6.10 Sistema

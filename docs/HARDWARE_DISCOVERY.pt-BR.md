@@ -337,6 +337,17 @@ reforço):** cerca de 2308 RPM, e nunca fora de 2290 a 2391, com a GPU de 39 a 5
 69 °C. Nessa faixa a base não acompanha a temperatura, então o "automático" precisa de uma curva em
 software (ADR-019).
 
+**Onde começa a rotação máxima (19/12/2026, pelo que o ufod aprendeu sozinho):** as duas ventoinhas
+chegam a cerca de 5000 RPM com um reforço bruto de cerca de 102, de acordo com o ponto de referência
+em 100. Qualquer reforço acima disso dá a mesma rotação, então desde a 0.7.0 100% quer dizer esse
+ponto, e não 255 (ADR-020).
+
+**Abaixo da rotação de base:** o `dell_smm` mostra três estados por ventoinha, `pwm` 0, 128 e 255.
+Enquanto a ventoinha da GPU girava a cerca de 2300 RPM, o `pwm2` dela marcava 128, então a rotação
+de base é o estado "baixo" do firmware. Em uma semana de telemetria, as ventoinhas só ficaram
+paradas (0 RPM) perto de suspensões e retomadas. Ir abaixo da base, portanto, seria parar a
+ventoinha, o que o ufo não tenta: o `dell_smm` continua somente leitura.
+
 Em aberto: a rotação de base acima dessas temperaturas e o efeito do boost nos outros perfis.
 
 ### E3 — RAPL via MSR: read-after-write e reversões

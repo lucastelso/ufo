@@ -50,7 +50,7 @@ de testes (lint do workspace).
 | `/var/lib/ufo/baseline.json` | root, 0600 | valores do firmware capturados antes da primeira escrita do ufo no boot, + `boot_id` |
 | `/var/lib/ufo/last-profile.json` | root, 0600 | último perfil ou ajuste manual que o usuário manteve, candidato à restauração no boot |
 | `/var/lib/ufo/fan-curves.json` | root, 0600 | rotações medidas das ventoinhas por boost |
-| `/var/lib/ufo/cooling-curves.json` | root, 0600 | curvas de ventoinha desenhadas pelo usuário |
+| `/var/lib/ufo/cooling-curves.json` | root, 0600 | curvas de ventoinha desenhadas pelo usuário, em porcentagem da escala de cada ventoinha (`version: 2`) |
 | `/var/lib/ufo/fan-hold.json` | root, 0600 | existe enquanto o ufod mantém `custom`; como soltar as ventoinhas |
 | `/var/lib/ufo/settings.json` | root, 0600 | escolhas do daemon: "lembrar meu modo" e a tecla G |
 | `/var/lib/ufo/experiment.json` | root, 0600 | snapshot do experimento em andamento + `boot_id` |
@@ -422,6 +422,30 @@ Todas aceitas em 2026-12-06.
   uma queda do daemon. As curvas padrão vêm das medidas de um modelo; nos outros são um palpite
   cuidadoso que o usuário pode redesenhar.
 
+### ADR-020 — Um reforço em porcentagem é do que a ventoinha consegue fazer
+
+- **Contexto:** a interface do kernel recebe um reforço de 0 a 255, e o ufo o mostrava como 0 a
+  100%. O G15 5530 já chega à rotação máxima por volta de 100, então os 60% de cima de todo slider e
+  de toda curva não mudavam nada, e a parte útil ficava grosseira.
+- **Decisão:**
+  - Cada ventoinha tem uma escala: 0% é nenhum reforço, 100% o menor reforço bruto a partir do qual
+    a ventoinha fica a 2% da maior rotação conhecida, arredondado para cima em múltiplos de 5 para
+    não mudar a cada medida. Ela vem das medidas e dos pontos de referência da ADR-017; uma
+    ventoinha sem nenhum dado fica com 255.
+  - Ajustes, perfis e `SetManual` continuam em reforço bruto, então um perfil quer dizer o mesmo
+    depois de atualizar. Um reforço bruto acima de 100% aparece como 100%.
+  - As curvas de ventoinha ficam em porcentagem da escala. O arquivo da 0.6.0, em porcentagem de
+    255, é convertido uma vez e arredondado para cima, para nenhuma ventoinha ficar mais lenta; o
+    `cooling-curves.json` agora leva `version: 2`.
+  - Os guardrails das curvas (perto de um limite do watchdog, sensor perdido) continuam gravando
+    255: uma escala errada não pode enfraquecê-los.
+  - `GetFanScales` devolve a escala e a rotação a cada 5% dela. `GetFanEstimates` continua, na
+    escala antiga de 0 a 255, para interfaces anteriores à 0.7.0.
+  - Abaixo de 0% o firmware só oferece parar a ventoinha (o `pwm` 0 do `dell_smm`), que o ufo não
+    escreve.
+- **Consequências:** os sliders andam de 1 em 1%, cerca de 27 RPM no G15 5530, por toda a faixa que
+  importa. A escala ainda pode andar um passo enquanto o ufod aprende uma máquina nova.
+
 ## 3. Contrato D-Bus (rascunho v1)
 
 - **Nome:** `io.github.lucastelso.Ufo1`
@@ -434,7 +458,8 @@ Todas aceitas em 2026-12-06.
 | `GetState() → State` | método | livre |
 | `GetCapabilities() → Capabilities` | método | livre |
 | `GetLimits() → Limits` | método | livre |
-| `GetFanEstimates() → a(y, aau)` | método | livre |
+| `GetFanEstimates() → a(y, aau)` | método | livre; em 0–255, para clientes anteriores à 0.7.0 |
+| `GetFanScales() → a(yyaau)` | método | livre: ventoinha, reforço bruto em 100%, RPM a cada 5% |
 | `GetFanCurves() → a(ysa(yy)b)` | método | livre: ventoinha, sensor, pontos (°C, %), padrão |
 | `SetFanCurve(fan: y, sensor: s, points: a(yy))` | método | `…ufo.tune`; sem pontos volta a padrão |
 | `ListProfiles() → a(Profile)` | método | livre |

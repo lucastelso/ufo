@@ -336,6 +336,16 @@ boost still applies after going back to `balanced`.
 In this range the base does not follow the temperature, so "automatic" needs a curve in software
 (ADR-019).
 
+**Where full speed starts (2026-12-19, from what ufod had learned on its own):** both fans reach
+about 5000 RPM at a raw boost of about 102, in line with the reference point at 100. Every boost
+above that is the same speed, so since 0.7.0 100 % means this point and not 255 (ADR-020).
+
+**Below the base speed:** `dell_smm` reports three states per fan, `pwm` 0, 128 and 255. While the
+GPU fan turned at about 2300 RPM, its `pwm2` read 128, so the base speed is the firmware's "low"
+state. In a week of telemetry the fans stood still (0 RPM) only around suspend and resume. Slower
+than the base would therefore mean stopping the fan, which ufo does not attempt: `dell_smm` stays
+read-only.
+
 Still open: the base speed above these temperatures, and the effect of boost in other profiles.
 
 ### E3 — RAPL through MSR: read-after-write and reverts

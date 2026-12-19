@@ -9,6 +9,20 @@ adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Alterado
+
+- **100% de reforço agora é a rotação máxima.** Antes era o 255 do kernel, e o Dell G15 5530 já
+  chega à rotação máxima por volta de 100, então a maior parte de cada slider de ventoinha não mudava
+  nada. Agora cada ventoinha tem a própria escala, medida pelo ufod: 0% é a menor rotação que o
+  firmware permite e 100% é a rotação máxima. Os sliders andam de 1 em 1%. Os perfis mantêm as
+  rotações.
+- As curvas de ventoinha da 0.6.0 são convertidas para a escala nova sem deixar nenhuma ventoinha
+  mais lenta. As curvas padrão chegam à rotação máxima nas mesmas temperaturas de antes.
+
+### Adicionado
+
+- D-Bus: `GetFanScales`.
+
 ## [0.6.0] - 2026-12-13
 
 ### Adicionado

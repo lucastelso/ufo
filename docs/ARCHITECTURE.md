@@ -50,7 +50,7 @@ tests (workspace lint).
 | `/var/lib/ufo/baseline.json` | root, 0600 | firmware values captured before ufo's first write in the boot, + `boot_id` |
 | `/var/lib/ufo/last-profile.json` | root, 0600 | last profile or manual settings the user kept, candidate for boot restore |
 | `/var/lib/ufo/fan-curves.json` | root, 0600 | fan speeds measured per boost |
-| `/var/lib/ufo/cooling-curves.json` | root, 0600 | fan curves drawn by the user |
+| `/var/lib/ufo/cooling-curves.json` | root, 0600 | fan curves drawn by the user, in percent of each fan's scale (`version: 2`) |
 | `/var/lib/ufo/fan-hold.json` | root, 0600 | exists while ufod holds `custom`; how to release the fans |
 | `/var/lib/ufo/settings.json` | root, 0600 | daemon choices: "remember my mode" and the G key |
 | `/var/lib/ufo/experiment.json` | root, 0600 | snapshot of the running experiment + `boot_id` |
@@ -417,6 +417,29 @@ All accepted on 2026-12-06.
   daemon. The default curves come from the measurements of one model; on others they are a careful
   guess the user can redraw.
 
+### ADR-020 — A boost in percent is of what the fan can do
+
+- **Context:** the kernel interface takes a boost from 0 to 255, and ufo showed it as 0 to 100 %.
+  The G15 5530 already runs at full speed from about 100, so the upper 60 % of every slider and
+  curve changed nothing, and the useful part was coarse.
+- **Decision:**
+  - Each fan has a scale: 0 % is no boost, 100 % the lowest raw boost from which the fan runs
+    within 2 % of its fastest known speed, rounded up to a multiple of 5 so that it does not move
+    with every measurement. It comes from the measurements and reference points of ADR-017; a
+    fan nothing is known about keeps 255.
+  - Settings, profiles and `SetManual` keep raw boosts, so a profile means the same after an
+    update. A raw boost above 100 % reads as 100 %.
+  - Fan curves are in percent of the scale. The 0.6.0 file, in percent of 255, is converted once
+    and rounded up, so no fan gets slower; `cooling-curves.json` now carries `version: 2`.
+  - The guardrails of the curves (near a watchdog threshold, a lost sensor) still write 255: a
+    wrong scale must not weaken them.
+  - `GetFanScales` gives the scale and the speed at every 5 % of it. `GetFanEstimates` stays, on
+    the old 0 to 255, for interfaces from before 0.7.0.
+  - Below 0 % the firmware only offers stopping the fan (the `pwm` 0 of `dell_smm`), which ufo
+    does not write.
+- **Consequences:** sliders move in steps of 1 %, about 27 RPM on the G15 5530, across the whole
+  range that matters. The scale may still move by a step while ufod learns a new machine.
+
 ## 3. D-Bus contract (draft v1)
 
 - **Name:** `io.github.lucastelso.Ufo1`
@@ -429,7 +452,8 @@ All accepted on 2026-12-06.
 | `GetState() → State` | method | open |
 | `GetCapabilities() → Capabilities` | method | open |
 | `GetLimits() → Limits` | method | open |
-| `GetFanEstimates() → a(y, aau)` | method | open |
+| `GetFanEstimates() → a(y, aau)` | method | open; on 0–255, for clients before 0.7.0 |
+| `GetFanScales() → a(yyaau)` | method | open: fan, raw boost at 100 %, RPM at each 5 % |
 | `GetFanCurves() → a(ysa(yy)b)` | method | open: fan, sensor, points (°C, %), default |
 | `SetFanCurve(fan: y, sensor: s, points: a(yy))` | method | `…ufo.tune`; no points restores the default |
 | `ListProfiles() → a(Profile)` | method | open |
