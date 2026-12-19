@@ -7,7 +7,7 @@ use clap::{Parser, Subcommand};
 use ufo_core::cooling::CurveSensor;
 use ufo_core::dbus::CurvePointDto;
 
-use crate::spec::{ManualFan, SpecArgs, parse_curve_point, parse_fan_percent, parse_span};
+use crate::spec::{FanLevel, SpecArgs, parse_curve_point, parse_fan_percent, parse_span};
 
 /// Monitor and control thermal profiles, fans and power limits through the ufo daemon.
 ///
@@ -69,7 +69,7 @@ pub enum Command {
         /// custom platform profile, where the fans without a boost follow their curve (see
         /// `ufoctl curve`).
         #[arg(long = "fan", value_name = "FAN=PERCENT|auto", value_parser = parse_fan_percent)]
-        fans: Vec<ManualFan>,
+        fans: Vec<FanLevel>,
         /// Return every setting to the firmware.
         #[arg(long, conflicts_with_all = ["thermal", "pl1", "pl2", "turbo", "gpu_power", "gpu_clocks", "fan_boost", "fans"])]
         auto: bool,

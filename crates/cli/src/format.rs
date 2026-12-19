@@ -11,6 +11,8 @@ use ufo_core::dbus::{
 };
 use ufo_core::units::FanBoost;
 
+use crate::scales::Scales;
+
 pub fn watts(value: f64) -> String {
     if value.fract().abs() < 1e-9 {
         format!("{value:.0} W")
@@ -70,7 +72,8 @@ fn limits(limits: &RaplLimitsDto) -> String {
     }
 }
 
-pub fn describe_spec(spec: &ProfileSpecDto) -> String {
+/// Fan boosts show their percentage of the fan's scale next to the raw value.
+pub fn describe_spec(spec: &ProfileSpecDto, scales: &Scales) -> String {
     let mut parts = Vec::new();
     if let Some(profile) = &spec.thermal_profile {
         parts.push(format!("profile {profile}"));
@@ -86,7 +89,10 @@ pub fn describe_spec(spec: &ProfileSpecDto) -> String {
         parts.push(format!("turbo {}", if turbo { "on" } else { "off" }));
     }
     for fan in &spec.fan_boost {
-        let percent = FanBoost::new(fan.boost).to_percent().get();
+        let percent = scales
+            .of(fan.fan)
+            .to_percent(FanBoost::new(fan.boost))
+            .get();
         parts.push(format!("fan {} boost {} ({percent} %)", fan.fan, fan.boost));
     }
     if let Some(limit) = spec.gpu_power_limit_w {
@@ -422,7 +428,7 @@ pub fn capabilities(caps: &CapabilitiesDto, limits: &LimitsDto) -> String {
     out
 }
 
-pub fn profiles(profiles: &[ProfileDto]) -> String {
+pub fn profiles(profiles: &[ProfileDto], scales: &Scales) -> String {
     let mut out = format!("{:<22}{:<16}SETTINGS\n", "NAME", "STATUS");
     for profile in profiles {
         let status = if profile.builtin {
@@ -435,7 +441,7 @@ pub fn profiles(profiles: &[ProfileDto]) -> String {
             "{:<22}{:<16}{}",
             profile.name,
             status,
-            describe_spec(&profile.spec)
+            describe_spec(&profile.spec, scales)
         );
     }
     out

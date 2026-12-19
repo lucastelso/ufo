@@ -9,4 +9,5 @@ pub mod commands;
 pub mod doctor;
 pub mod format;
 pub mod proxy;
+pub mod scales;
 pub mod spec;
