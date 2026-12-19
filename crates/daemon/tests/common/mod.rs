@@ -8,8 +8,9 @@ use std::time::Duration;
 
 use ufo_core::boot::STARTUP_HOLD;
 use ufo_core::dbus::{
-    CapabilitiesDto, CurvePointDto, EventDto, FanCurveDto, FanEstimateDto, GKeyDto, LimitsDto,
-    MetricDto, MetricValueDto, ProfileDto, ProfileSpecDto, SampleDto, SeriesDto, StateDto,
+    CapabilitiesDto, CurvePointDto, EventDto, FanCurveDto, FanEstimateDto, FanScaleDto, GKeyDto,
+    LimitsDto, MetricDto, MetricValueDto, ProfileDto, ProfileSpecDto, SampleDto, SeriesDto,
+    StateDto,
 };
 use ufo_core::safety::SafetyPolicy;
 use ufo_daemon::actor::HardwareHandle;
@@ -39,6 +40,7 @@ pub trait Manager {
     fn list_profiles(&self) -> zbus::Result<Vec<ProfileDto>>;
     fn get_limits(&self) -> zbus::Result<LimitsDto>;
     fn get_fan_estimates(&self) -> zbus::Result<Vec<FanEstimateDto>>;
+    fn get_fan_scales(&self) -> zbus::Result<Vec<FanScaleDto>>;
     fn get_fan_curves(&self) -> zbus::Result<Vec<FanCurveDto>>;
     fn set_fan_curve(&self, fan: u8, sensor: &str, points: &[CurvePointDto]) -> zbus::Result<()>;
     fn apply_profile(&self, name: &str) -> zbus::Result<()>;

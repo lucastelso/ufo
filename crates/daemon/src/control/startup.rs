@@ -23,6 +23,9 @@ impl Inner {
             Ok(caps) => ctl.fans = caps.fans,
             Err(error) => tracing::warn!("no fans to drive: {error:#}"),
         }
+        ctl.refresh_scales();
+        let loaded = std::mem::take(&mut ctl.loaded_curves);
+        ctl.adopt_curves(loaded);
 
         self.recover_experiment(&mut ctl).await;
         self.load_baseline(&mut ctl).await;

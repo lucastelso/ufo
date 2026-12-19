@@ -76,13 +76,13 @@ async fn fans_without_a_boost_follow_their_curve_in_custom() {
     sample(&h, Some(80.0), 70.0).await;
     assert_eq!(
         boosts(&h.mock),
-        vec![51, 64],
-        "the GPU fan gets the 25 % of its default curve at 70 °C"
+        vec![51, 65],
+        "the GPU fan gets the 65 % of its default curve at 70 °C, of a scale that ends at 100"
     );
 
     manager.set_manual(&custom(&[]), 0).await.unwrap();
     sample(&h, Some(80.0), 70.0).await;
-    assert_eq!(boosts(&h.mock), vec![64, 64]);
+    assert_eq!(boosts(&h.mock), vec![65, 65]);
     assert!(manager.get_state().await.unwrap().watchdog.armed);
 
     h.mock.with_state(|s| s.fans[1].boost = 0.into());
@@ -127,7 +127,7 @@ async fn curves_are_the_users_to_change() {
     let drawn = points(&[(40, 20), (70, 60)]);
     manager.set_fan_curve(2, "hottest", &drawn).await.unwrap();
     sample(&h, Some(40.0), 35.0).await;
-    assert_eq!(boosts(&h.mock), vec![0, 51], "right away");
+    assert_eq!(boosts(&h.mock), vec![0, 20], "right away");
 
     for (sensor, bad) in [
         ("cpu", points(&[(40, 20)])),
@@ -259,5 +259,46 @@ async fn a_machine_found_in_custom_goes_back_to_balanced() {
     assert_eq!(
         mock.with_state(|s| s.thermal_profile),
         ThermalProfile::Balanced
+    );
+}
+
+#[tokio::test]
+async fn full_speed_is_100_percent() {
+    let (h, _dir) = fresh(Options::default()).await;
+    let scales = h.manager().await.get_fan_scales().await.unwrap();
+    assert_eq!(scales.len(), 2);
+    for scale in scales {
+        assert_eq!(
+            scale.full_boost, 100,
+            "where the G15 5530 reaches full speed"
+        );
+        assert_eq!(scale.rpm.len(), 21);
+        assert_eq!((scale.rpm[0], scale.rpm[20]), (Some(2300), Some(5000)));
+    }
+}
+
+#[tokio::test]
+async fn curves_of_ufod_0_6_keep_their_speeds() {
+    let dir = tempfile::tempdir().unwrap();
+    // 0.6.0 stored percentages of the kernel's 0 to 255.
+    std::fs::write(
+        dir.path().join("cooling-curves.json"),
+        r#"[{"fan":2,"sensor":"gpu","points":[{"temperature_c":50,"boost":0},{"temperature_c":60,"boost":25},{"temperature_c":68,"boost":45},{"temperature_c":71,"boost":100}]}]"#,
+    )
+    .unwrap();
+    let h = start(&MockHal::g15_5530(), dir.path(), Options::default()).await;
+    let manager = h.manager().await;
+    let curve = &manager.get_fan_curves().await.unwrap()[1];
+    let percents: Vec<u8> = curve.points.iter().map(|p| p.boost_percent).collect();
+    assert_eq!(percents, [0, 64, 100, 100]);
+    let saved = std::fs::read_to_string(dir.path().join("cooling-curves.json")).unwrap();
+    assert!(saved.contains("\"version\": 2"), "{saved}");
+
+    manager.set_manual(&custom(&[]), 0).await.unwrap();
+    sample(&h, Some(50.0), 60.0).await;
+    assert_eq!(
+        boosts(&h.mock),
+        vec![0, 65],
+        "at least the 64 that 25 % of 255 gave, in steps of 5 %"
     );
 }

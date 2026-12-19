@@ -21,7 +21,7 @@ use ufo_core::dbus::{
 use ufo_core::experiment::{
     Experiment, ExperimentId, PersistedExperiment, RecoveryAction, RollbackReason, recovery_action,
 };
-use ufo_core::fan_curve::FanLearner;
+use ufo_core::fan_curve::{FanLearner, FanScale};
 use ufo_core::power::{CpuPowerLimits, PowerSource, power_matches};
 use ufo_core::profile::{FactoryEnvelope, Profile, ProfileName, ProfileSpec};
 use ufo_core::reconcile::{Knob, ReconcileConfig, ReconcileDecision, Reconciler};
@@ -117,6 +117,10 @@ pub(crate) struct Control {
     fans: Vec<FanInfo>,
     /// Curves the user changed; the other fans have the default one.
     curves: Vec<FanCurve>,
+    /// Read at startup and taken once the scales are known.
+    loaded_curves: cooling::LoadedCurves,
+    /// Where 100 % lies for each fan.
+    scales: BTreeMap<FanId, FanScale>,
     drivers: BTreeMap<FanId, Driven>,
     /// The note for `ufod --release-fans` is on disk.
     hold_noted: bool,
@@ -158,7 +162,9 @@ impl Control {
             boot_id: config.boot_id,
             bios_key: config.bios_version.unwrap_or_else(|| "unknown".to_owned()),
             fans: Vec::new(),
-            curves: cooling::load_curves(&config.files.cooling_curves()),
+            curves: Vec::new(),
+            loaded_curves: cooling::load_curves(&config.files.cooling_curves()),
+            scales: BTreeMap::new(),
             drivers: BTreeMap::new(),
             hold_noted: config.files.fan_hold().exists(),
             files: config.files,
