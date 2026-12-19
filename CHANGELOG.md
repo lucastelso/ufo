@@ -9,6 +9,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-19
+
 ### Changed
 
 - **100 % fan boost is now full speed.** It used to be the kernel's 255, while the Dell G15 5530
@@ -226,7 +228,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `tuned-ppd` instead) were reported as `inactive`; ufod, `ufoctl doctor` and the GUI now report
   them as not installed. `AgentDto` gained an `installed` field.
 
-[Unreleased]: https://github.com/lucastelso/ufo/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/lucastelso/ufo/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/lucastelso/ufo/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/lucastelso/ufo/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/lucastelso/ufo/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/lucastelso/ufo/compare/v0.3.0...v0.4.0
