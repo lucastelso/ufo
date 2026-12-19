@@ -164,7 +164,7 @@ export function Dashboard({ state, latest, capabilities, limits, remember, onRem
         {fans.map((fan) => {
           const pct = value(latest, `fan.${fan.id}.pct`);
           const boost = state?.fan_boost.find((f) => f.fan === fan.id)?.boost;
-          const mode = !customFans || boost == null ? t("tile.auto") : boost > 0 ? t("tile.boost", { pct: boostPercent(boost) }) : t("curve.base");
+          const mode = !customFans || boost == null ? t("tile.auto") : boost > 0 ? t("tile.boost", { pct: boostPercent(boost, fan.id) }) : t("curve.base");
           return (
             <Tile
               key={fan.id}

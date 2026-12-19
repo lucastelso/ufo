@@ -57,12 +57,14 @@ function wave(t: number, base: number, amplitude: number, period: number): numbe
   return base + amplitude * Math.sin((t / period) * 2 * Math.PI) + (Math.random() - 0.5) * amplitude * 0.3;
 }
 
-/** Estimated speed at each 5 % of boost: full speed from 40 %, like the G15 5530. */
+/** Estimated speed at each 5 % of the kernel's range: full speed from 40 %, like the G15 5530. */
 const FAN_SPEEDS = Array.from({ length: 21 }, (_, i) => Math.min(5000, 2300 + 340 * i));
+/** The same fan in its own scale, which ends where it reaches full speed (a raw boost of 100). */
+const SCALE_SPEEDS = Array.from({ length: 21 }, (_, i) => 2300 + 135 * i);
 
 function fanSpeed(fan: number, t: number): number {
   const raw = manual?.fan_boost.find((f) => f.fan === fan)?.boost;
-  const speed = manual ? FAN_SPEEDS[Math.round((raw ?? 0) / 12.75)] : 5000;
+  const speed = manual ? SCALE_SPEEDS[Math.min(20, Math.round((raw ?? 0) / 5))] : 5000;
   return Math.round(wave(t, speed ?? 5000, 25, 40 + fan * 7));
 }
 
@@ -178,6 +180,7 @@ export const demo = {
       get_limits: () => limits,
       get_fan_estimates: () =>
         [1, 2].map((fan) => ({ fan, rpm: FAN_SPEEDS })),
+      get_fan_scales: () => [1, 2].map((fan) => ({ fan, full_boost: 100, rpm: SCALE_SPEEDS })),
       get_fan_curves: () => curves,
       set_fan_curve: () => {
         const points = args.points as CurvePointDto[];

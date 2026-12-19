@@ -1,4 +1,5 @@
-import type { ProfileSpecDto, SampleDto } from "./bindings";
+import { api } from "./api";
+import type { FanScaleDto, ProfileSpecDto, SampleDto } from "./bindings";
 import { has, intlLocale, t } from "./i18n";
 
 export function number(value: number, digits = 0): string {
@@ -29,13 +30,52 @@ export function value(sample: SampleDto | null, key: string): number | null {
   return sample?.values.find((v) => v.key === key)?.value ?? null;
 }
 
-/** Raw fan boost (0–255) as the percentage shown to people, and back. */
-export function boostPercent(raw: number): number {
-  return Math.round((raw * 100) / 255);
+/** The daemon gives an estimated speed at every 5 % of a fan's scale. */
+export const SPEED_STEP = 5;
+
+/**
+ * Where 100 % lies for each fan (ADR-020): the raw boost from which it already runs at full
+ * speed, and the speeds expected along the way. 255 for a fan nothing is known about.
+ */
+let scales = new Map<number, FanScaleDto>();
+
+export async function loadFanScales(): Promise<FanScaleDto[]> {
+  const loaded = await api.getFanScales().catch(() =>
+    // ufod before 0.7.0: percentages of the kernel's 0 to 255.
+    api
+      .getFanEstimates()
+      .then((estimates) => estimates.map((e) => ({ fan: e.fan, full_boost: 255, rpm: e.rpm })))
+      .catch(() => []),
+  );
+  scales = new Map(loaded.map((s) => [s.fan, s]));
+  return loaded;
 }
 
-export function boostRaw(percent: number): number {
-  return Math.min(255, Math.round((percent * 255) / 100));
+function fullBoost(fan: number): number {
+  return Math.max(1, scales.get(fan)?.full_boost ?? 255);
+}
+
+/** Raw fan boost (0–255) as the percentage of the fan's scale shown to people, and back. */
+export function boostPercent(raw: number, fan: number): number {
+  return Math.min(100, Math.round((raw * 100) / fullBoost(fan)));
+}
+
+export function boostRaw(percent: number, fan: number): number {
+  return Math.min(255, Math.round((percent * fullBoost(fan)) / 100));
+}
+
+/** Estimated speed at `percent` of the fan's scale, between the points the daemon gives. */
+export function expectedRpm(fan: number, percent: number): number | null {
+  const speeds = scales.get(fan)?.rpm ?? [];
+  const at = percent / SPEED_STEP;
+  const low = speeds[Math.floor(at)];
+  const high = speeds[Math.ceil(at)];
+  if (low == null || high == null) return null;
+  return low + (high - low) * (at - Math.floor(at));
+}
+
+export function fanSpeeds(fan: number): (number | null)[] {
+  return scales.get(fan)?.rpm ?? [];
 }
 
 export function describeSpec(spec: ProfileSpecDto): string {
@@ -43,7 +83,7 @@ export function describeSpec(spec: ProfileSpecDto): string {
   if (spec.thermal_profile) parts.push(t("spec.profile", { profile: spec.thermal_profile }));
   if (spec.cpu_limits) parts.push(`PL1 ${watts(spec.cpu_limits.pl1_w)} / PL2 ${watts(spec.cpu_limits.pl2_w)}`);
   if (spec.turbo != null) parts.push(t("spec.turbo", { state: spec.turbo ? t("form.on") : t("form.off") }));
-  for (const fan of spec.fan_boost) parts.push(t("spec.fan", { fan: fan.fan, pct: boostPercent(fan.boost) }));
+  for (const fan of spec.fan_boost) parts.push(t("spec.fan", { fan: fan.fan, pct: boostPercent(fan.boost, fan.fan) }));
   if (spec.gpu_power_limit_w != null) parts.push(t("spec.gpu", { watts: watts(spec.gpu_power_limit_w) }));
   if (spec.gpu_locked_clocks) {
     parts.push(t("spec.gpu_clocks", { min: spec.gpu_locked_clocks.min_mhz, max: spec.gpu_locked_clocks.max_mhz }));

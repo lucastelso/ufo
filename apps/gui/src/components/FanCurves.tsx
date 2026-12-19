@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { CurvePointDto, FanCurveDto, FanEstimateDto, FanInfoDto, LimitsDto, SampleDto } from "../bindings";
+import type { CurvePointDto, FanCurveDto, FanScaleDto, FanInfoDto, LimitsDto, SampleDto } from "../bindings";
 import { celsius, errorText, rpm, value } from "../format";
 import { t } from "../i18n";
 import { Help } from "./Help";
@@ -224,9 +224,9 @@ function Editor({ fan, curve, color, speeds, limits, latest, disabled, onChange 
 }
 
 /** Curves of the fans on automatic. Absent with a daemon from before 0.6.0. */
-export function FanCurves({ fans, estimates, limits, latest, disabled, notify }: {
+export function FanCurves({ fans, scales, limits, latest, disabled, notify }: {
   fans: FanInfoDto[];
-  estimates: FanEstimateDto[];
+  scales: FanScaleDto[];
   limits: LimitsDto;
   latest: SampleDto | null;
   disabled: boolean;
@@ -263,7 +263,7 @@ export function FanCurves({ fans, estimates, limits, latest, disabled, notify }:
                 fan={fan}
                 curve={curve}
                 color={i === 0 ? "--series-1" : "--series-2"}
-                speeds={estimates.find((e) => e.fan === fan.id)?.rpm ?? []}
+                speeds={scales.find((s) => s.fan === fan.id)?.rpm ?? []}
                 limits={limits}
                 latest={latest}
                 disabled={disabled}

@@ -10,6 +10,7 @@ import type {
   EventDto,
   FanCurveDto,
   FanEstimateDto,
+  FanScaleDto,
   ExperimentEndedPayload,
   GKeyDto,
   LimitsDto,
@@ -63,6 +64,7 @@ export const api = {
   getCapabilities: () => call<CapabilitiesDto>("get_capabilities"),
   getLimits: () => call<LimitsDto>("get_limits"),
   getFanEstimates: () => call<FanEstimateDto[]>("get_fan_estimates"),
+  getFanScales: () => call<FanScaleDto[]>("get_fan_scales"),
   getFanCurves: () => call<FanCurveDto[]>("get_fan_curves"),
   /** Without points, the default curve comes back. */
   setFanCurve: (fan: number, sensor: string, points: CurvePointDto[]) => call<void>("set_fan_curve", { fan, sensor, points }),

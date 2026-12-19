@@ -71,6 +71,16 @@ export type FanEstimateDto = { fan: number,
  */
 rpm: Array<number | null>, };
 
+export type FanScaleDto = { fan: number, 
+/**
+ * Raw boost from which the fan runs at full speed: 100 %.
+ */
+full_boost: number, 
+/**
+ * RPM at each 5 % of the scale, from 0 to 100 %; `None` where nothing has been measured.
+ */
+rpm: Array<number | null>, };
+
 export type CurvePointDto = { temperature_c: number, boost_percent: number, };
 
 export type FanCurveDto = { fan: number, 
